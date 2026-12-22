@@ -25,7 +25,7 @@ from backend.skills.routine import reminders
 from backend.skills.routine.calendar import Calendar, CalendarError
 from backend.skills.routine.data import Routine
 from backend.skills.routine.skill import RoutineSkill
-from backend.voice.voice import HEARING_RATE, MAX_SECONDS, LocalVoice, Sentences
+from backend.voice.voice import HEARING_RATE, MAX_SECONDS, VOICES, LocalVoice, Sentences
 
 PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
 MAX_MESSAGE = 4000
@@ -89,8 +89,15 @@ class Chat:
             await self.send(type="error", text=str(error))
         await self.show_routine()
 
+    @property
+    def character(self) -> str:
+        """Who is on the page: "woman" or "man". It decides the model, the colours and the voice."""
+        name = self.skill.data.get("character")
+        return name if name in VOICES else "woman"
+
     async def show_routine(self, everywhere: bool = True):
-        state = {**self.skill.state(datetime.now()), "calendar": self.calendar.state(datetime.now()), "cloud": self.cloud.state()}
+        state = {**self.skill.state(datetime.now()), "calendar": self.calendar.state(datetime.now()), "cloud": self.cloud.state(),
+                 "character": self.character}
         for page in list(self.pages) if everywhere else [self]:
             await page.send(type="routine", **state)
 
@@ -127,7 +134,7 @@ class Chat:
         """Sends each sentence as sound, in order, until it gets None."""
         try:
             while (sentence := await sentences.get()) is not None:
-                sound = await asyncio.to_thread(self.voice.speak, sentence)
+                sound = await asyncio.to_thread(self.voice.speak, sentence, self.character)
                 try:
                     await self.socket.send_bytes(sound)
                 except (WebSocketDisconnect, RuntimeError):
@@ -254,6 +261,10 @@ class Chat:
                     await self.change_calendar(message)
                 elif kind == "cloud":
                     await self.change_cloud(message)
+                elif kind == "character":
+                    if message.get("name") in VOICES:
+                        self.skill.data.put("character", message["name"])
+                    await self.show_routine()
                 elif kind == "routine":
                     try:
                         self.skill.change(message, datetime.now())

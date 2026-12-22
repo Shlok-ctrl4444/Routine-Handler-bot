@@ -10,6 +10,7 @@ export function Chat() {
   const { messages, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
   const [page, setPage] = useState<'chat' | 'routine'>('chat');
   const [listening, setListening] = useState(false);
+  const character = routine?.character ?? null;
   const thinking = state === 'thinking';
   const busy = state !== 'idle' || playing;
   const [draft, setDraft] = useState('');
@@ -43,8 +44,8 @@ export function Chat() {
   };
 
   return (
-    <div className="app">
-      <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} />
+    <div className={`app ${character ?? ''}`}>
+      <Avatar character={character} onSwitch={(name) => send({ type: 'character', name })} connected={connected} state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} />
       <main>
         <header>
           <h1>Routine assistant</h1>

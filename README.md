@@ -1,6 +1,6 @@
 # Routine Handler Bot
 
-A daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, with no cloud model.
+A daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, unless you turn on the optional cloud chat.
 
 **Status:** phases 1 (testing the laptop), 2 (text chat), 3 (the routine skill) and 5 (reminders and briefings) of 6 are done. The 3D character is on the page and a trial adds the voice. Phase 4, a faster voice, and phase 6, tuning the character, are left. It can also read your Google Calendar.
 
@@ -27,6 +27,10 @@ Then double-click `Start-Assistant.cmd`. The first start also builds the page, w
 `Start-Trial.cmd` starts the same app with speech turned on, at http://127.0.0.1:8770. Hold the button to talk, or type; answers are spoken and the character moves with them. It shares the saved chats. Close `Start-Assistant.cmd` first, because running both uses a lot of memory.
 
 It needs two more steps: `.venv\Scripts\pip install -r backend\requirements-voice.txt`, and `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [kokoro-onnx releases](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) in `models/`. The speech recognition model downloads itself on the first start.
+
+### Blue mode and pink mode
+
+The button on the character switches between a man on blue with a male voice and a woman on pink with a female voice. The choice is remembered. Their 3D models have realistic faces, so they are not in this repository: put your own `woman.glb` and `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. They need the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when they are missing.
 
 ## What you can say
 
