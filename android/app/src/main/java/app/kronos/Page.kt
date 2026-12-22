@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -23,6 +26,8 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
     val view = WebView(activity)
     private val waiting = ArrayList<String>() // until the page can take them
     private var ready = false
+    private var closed = false
+    private val screen = Handler(Looper.getMainLooper())
 
     init {
         val files = WebViewAssetLoader.Builder().addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(activity)).build()
@@ -42,7 +47,11 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                activity.finish() // Android took the page's memory; the next opening starts it again
+                // Either Android took the page's memory, or this phone can't draw the 3D character. So try once more without him.
+                if (plain) activity.finish() else {
+                    plain = true
+                    activity.recreate()
+                }
                 return true
             }
         }
@@ -54,27 +63,32 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
         }
         view.addJavascriptInterface(Bridge(), "KronosPhone")
         Engine.open(this)
-        view.loadUrl(Uri.parse("https://$HOST/page/index.html").buildUpon().apply { if (name == Engine.POPUP) appendQueryParameter("popup", "1") }.build().toString())
+        view.loadUrl(Uri.parse("https://$HOST/page/index.html").buildUpon().apply { if (name == Engine.POPUP) appendQueryParameter("popup", "1"); if (plain) appendQueryParameter("plain", "1") }.build().toString())
     }
 
     /** From any thread. */
     fun tell(kind: String, value: String) {
         val script = "window.fromKronos?.('$kind', ${JSONObject.quote(value)})"
-        view.post {
+        screen.post {
+            if (closed) return@post
             if (ready) view.evaluateJavascript(script, null) else waiting.add(script)
         }
     }
 
+    /** On the main thread, when the screen goes away. */
     fun close() {
+        closed = true
         Engine.close(this)
-        view.post { view.destroy() }
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
     }
 
     @Suppress("unused")
     private inner class Bridge {
         @JavascriptInterface
         fun ready() {
-            view.post {
+            screen.post {
+                if (closed) return@post
                 ready = true
                 for (script in waiting) view.evaluateJavascript(script, null)
                 waiting.clear()
@@ -105,5 +119,8 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
 
     private companion object {
         const val HOST = "appassets.androidplatform.net"
+
+        /** Until the app is started again. */
+        var plain = false
     }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Avatar } from '../avatar/Avatar';
 import { useChat } from '../chat/useChat';
 import { DraftCard } from '../routine/DraftCard';
@@ -6,15 +6,11 @@ import { phone, useEars } from './phone';
 
 /** What comes up over other apps after "Hey Kronos". It listens, answers aloud, listens once more, and goes away when nothing is said. */
 export function Popup() {
-  const { messages, routine, partial, state, playing, player, connected, error, send } = useChat();
+  const { messages, before, routine, partial, state, playing, player, connected, error, send } = useChat();
   const ears = useEars();
-  const [before, setBefore] = useState<number | null>(null);
   const answered = useRef(false);
 
   // The conversation so far stays in the app. Only what is said here is shown.
-  useEffect(() => {
-    if (connected && before === null) setBefore(messages.at(-1)?.id ?? 0);
-  }, [connected, before, messages]);
   const said = before === null ? [] : messages.filter((m) => m.id > before);
   const question = said.filter((m) => m.role === 'user').at(-1)?.content ?? ears.heard;
   const last = said.at(-1);

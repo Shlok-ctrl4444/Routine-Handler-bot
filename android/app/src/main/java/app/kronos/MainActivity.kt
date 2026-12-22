@@ -51,6 +51,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         visible = false
+        Engine.ears.speaking = false
         page.view.onPause()
         Engine.show(Engine.MAIN, false)
         if (!Engine.settings.on("wake")) Engine.ears.finish(cancel = true)

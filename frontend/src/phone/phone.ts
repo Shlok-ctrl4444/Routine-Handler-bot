@@ -42,6 +42,9 @@ declare global {
 export const phone = window.KronosPhone;
 export const isPopup = !!phone && new URLSearchParams(location.search).has('popup');
 
+/** The 3D character crashed the page before, so do without him. */
+export const isPlain = !!phone && new URLSearchParams(location.search).has('plain');
+
 let ears: Ears = { state: 'off', heard: '' };
 let state: PhoneState | null = phone ? JSON.parse(phone.state()) : null;
 let link: PhoneSocket | null = null;

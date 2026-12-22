@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isPlain } from '../phone/phone';
 import type { Player } from '../voice/player';
 import type { createScene } from './scene';
 
@@ -9,9 +10,10 @@ type Props = { state: 'idle' | 'listening' | 'thinking'; player: Player | null }
 export function Avatar({ state, player }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [scene, setScene] = useState<Scene | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(isPlain);
 
   useEffect(() => {
+    if (isPlain) return;
     let closed = false;
     let made: Scene | undefined;
     // Loaded separately, so the chat is usable before the 3D code and model arrive.

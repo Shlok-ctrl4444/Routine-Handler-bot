@@ -7,6 +7,7 @@ Kronos is a daily routine assistant you can talk to or type to, with a 3D charac
 - [docs/plan.md](docs/plan.md): architecture, tech stack and the six phases
 - [docs/phase-1-results.md](docs/phase-1-results.md): what was measured and what it decided
 - [backend/](backend/) and [frontend/](frontend/): the app
+- [android/](android/): the phone app
 - [avatar/](avatar/): the 3D character, its controller, a demo page and the Blender source
 - [benchmarks/](benchmarks/): the test scripts and raw results
 
@@ -59,6 +60,29 @@ Anything else is ordinary conversation. While you chat, the assistant notes thin
 Reminders, a morning briefing and an evening check-in are spoken in the trial and shown in the chat. Turn them on, and allow pop-up notifications, on the My routine page. They work while the assistant is running and its page is open. A one-time reminder missed while it was closed is given when you open it again; a routine activity is only announced up to 15 minutes late.
 
 The model sees what is saved and the last few messages, and only picks the action and the item. Python in [backend/skills/routine/](backend/skills/routine/) works out the days and times, and writes the answer. Changes to the routine wait for your yes, and the My routine page shows everything saved.
+
+## The phone app (Android)
+
+[android/](android/) is the same assistant as an app for Android 8 or newer, without the laptop. It listens for "Hey Kronos" in the background and brings the character up over whatever is open. Reminders arrive while it is closed. The wake word, the speech recognition and the routine all run on the phone.
+
+It differs from the laptop in three ways:
+
+- There is no 4B model. Fixed rules in [backend/brain/phone.py](backend/brain/phone.py) understand routine requests. If you turn cloud chat on and let it see your routine, Groq helps when the rules are unsure. Ordinary conversation needs cloud chat.
+- It speaks with the phone's own voice.
+- Its data is its own. Copy your routine over once with a file from `data/backups/`, on the phone's My routine page.
+
+After the phone restarts, Android only lets it listen again once you tap its notification.
+
+To build it you need JDK 17, the Android SDK (platform 36), Gradle 8.14 and Python 3.13:
+
+```
+npm run build --prefix frontend
+python android/prepare.py
+cd android
+gradle assembleRelease
+```
+
+`prepare.py` downloads the speech models. The app includes `avatar/people/man.glb` if it is there, so don't publish that build. A release build needs `android/signing.properties` with `file`, `password` and `alias`. Keep that key: Android only installs an update signed with the same one. Run `prepare.py` again after changing the page or the backend.
 
 ## Your saved data
 

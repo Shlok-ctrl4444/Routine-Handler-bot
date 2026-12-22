@@ -72,7 +72,7 @@ object Engine {
     fun receive(page: String, text: String) = run { phone.callAttr("receive", page, text) }
     fun show(page: String, visible: Boolean) = run { phone.callAttr("show", page, visible) }
     fun due() = run { phone.callAttr("due") }
-    fun understood(heard: String): String = phone.callAttr("understood", heard).toString()
+    fun understood(heard: String, called: Boolean): String = phone.callAttr("understood", heard, called).toString()
 
     fun restore(backup: File, page: Page) = run {
         val problem = phone.callAttr("restore", backup.path).toString()

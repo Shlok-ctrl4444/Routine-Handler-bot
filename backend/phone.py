@@ -8,11 +8,12 @@ import json
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from backend.brain.cloud import Cloud
-from backend.brain.phone import PhoneModel, without_name
+from backend.brain.phone import PhoneModel, mend, without_name
 from backend.chat import Chat
 from backend.memory import database
 from backend.memory.database import transaction
@@ -24,6 +25,7 @@ from backend.skills.routine.skill import RoutineSkill
 
 CALENDAR_AGE = timedelta(minutes=30)  # read it again when it is older than this and the app is used
 CALENDAR_WAKE = timedelta(hours=2)  # and this often while the app is closed, if it should remind about events
+EARLY_SECONDS = 30
 BUSY_AGAIN = timedelta(seconds=20)
 
 
@@ -72,6 +74,7 @@ class Phone:
         os.environ.setdefault("HOME", folder)
         self.path, self.host = Path(folder) / "assistant.db", host
         self.pages: dict[str, tuple[Page, asyncio.Task]] = {}
+        self.early: list[tuple[float, str, str]] = []  # said before its page was ready, which happens when the pop-up loads slowly
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, name="kronos", daemon=True).start()
         self._wait(self._load())
@@ -103,8 +106,9 @@ class Phone:
     def show(self, page: str, visible: bool):
         self.loop.call_soon_threadsafe(self._show, page, visible)
 
-    def understood(self, heard: str) -> str:
-        return without_name(heard)
+    def understood(self, heard: str, called: bool) -> str:
+        """What the user asked, from what speech recognition wrote. called means it started with the name."""
+        return self._wait(self._understood(heard, called))
 
     def due(self):
         """The alarm rang. Returns when everything that is due has been given."""
@@ -115,12 +119,19 @@ class Phone:
         return self._wait(self._restore(Path(backup)))
 
     # On the loop's thread
+    async def _understood(self, heard: str, called: bool) -> str:
+        return mend(without_name(heard, called), [i["activity"] for i in self.data.items()])
+
     async def _open(self, page: str, aloud: bool):
         await self._close(page)
         chat = Page(Socket(self.host, page), self.store, self.model, Voice(self.host) if aloud else None, self.skill, self.calendar,
                     self.cloud, self.turn, self.chats)
         chat.plan_alarm = self._plan_alarm
         self.pages[page] = chat, asyncio.create_task(chat.run())
+        early, self.early = self.early, []
+        for at, name, text in early:
+            if name == page and time.monotonic() - at < EARLY_SECONDS:
+                self._receive(page, text)
         self._freshen()
 
     async def _close(self, page: str):
@@ -132,6 +143,8 @@ class Phone:
     def _receive(self, page: str, text: str):
         if page in self.pages:
             self.pages[page][0].socket.waiting.put_nowait({"type": "websocket.receive", "text": text})
+        else:
+            self.early.append((time.monotonic(), page, text))
 
     def _show(self, page: str, visible: bool):
         if page in self.pages:
@@ -139,7 +152,13 @@ class Phone:
             chat.visible = visible
             if visible:
                 self._freshen()
-                asyncio.ensure_future(chat.show_routine(everywhere=False))  # the day may have changed
+                asyncio.create_task(self._refresh(chat))
+
+    async def _refresh(self, chat: Page):
+        """The day may have changed, and the pop-up may have added to the conversation."""
+        if not chat.busy:
+            await chat.show_history()
+        await chat.show_routine(everywhere=False)
 
     def _freshen(self):
         """Reads the calendar in the background when it is old."""

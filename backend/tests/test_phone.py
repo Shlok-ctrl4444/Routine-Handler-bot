@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from backend.brain.cloud import Cloud
-from backend.brain.phone import NO_CHAT, PhoneModel, pick, without_name
+from backend.brain.phone import NO_CHAT, PhoneModel, mend, pick, without_name
 from backend.memory.store import Store
 from backend.phone import Phone
 from backend.skills.routine import reminders
@@ -80,6 +80,13 @@ def test_reminders_do_not_need_the_app_to_be_open(phone, host):
     assert len(host.notes) == 1 and "stand up" in host.notes[0]
     phone.open("main")
     assert "stand up" in host.wait("history", count=2)["messages"][-1]["content"]
+
+
+def test_what_is_said_before_the_pop_up_has_loaded_is_not_lost(phone, host):
+    phone.receive("popup", json.dumps({"type": "text", "text": "what time is it?"}))
+    phone.open("popup")
+    assert host.wait("done", page="popup")["message"]["content"].startswith("It's")
+    assert [m["type"] for p, m in host.sent if p == "popup"][0] == "history"
 
 
 def test_a_visible_page_says_the_reminder(phone, host):
@@ -185,3 +192,14 @@ def test_the_cloud_picks_only_with_permission_and_only_known_actions():
     ("hi, change my lunch to 2", "hi, change my lunch to 2"), ("ok clean the kitchen tomorrow", "ok clean the kitchen tomorrow")])
 def test_the_name_is_taken_off(heard, meant):
     assert without_name(heard) == meant
+
+
+@pytest.mark.parametrize("heard, meant", [("He promised what is next.", "what is next."), ("He called us", ""), ("Holy kronos", "")])
+def test_an_odd_spelling_of_the_name_is_taken_off_when_the_name_was_heard(heard, meant):
+    assert without_name(heard, called=True) == meant
+
+
+def test_mending_what_was_heard():
+    assert mend("move Jim to sex in the evening.", ["Gym"]) == "move gym to 6 in the evening."
+    assert mend("call Jim", ["Lunch"]) == "call Jim"
+    assert mend("and my free tomorrow", []) == "am I free tomorrow"

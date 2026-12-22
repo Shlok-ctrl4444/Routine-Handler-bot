@@ -94,6 +94,10 @@ function Allow({ state }: { state: PhoneState }) {
           </li>
         ))}
       </ul>
+      <p className="hint">
+        If a switch is grey in Android's settings, open Kronos under Settings, Apps, tap the three dots at the top and choose "Allow restricted settings". Android does
+        this for apps that don't come from the Play Store.
+      </p>
     </section>
   );
 }

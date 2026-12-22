@@ -29,6 +29,8 @@ export function useChat() {
   const listening = useRef(false);
   const speaker = useRef<Player | null>(null);
   const [connected, setConnected] = useState(false);
+  /** The newest message from before this page was opened. */
+  const [before, setBefore] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [lastAlert, setLastAlert] = useState('');
   const [routine, setRoutine] = useState<RoutineState | null>(null);
@@ -50,6 +52,7 @@ export function useChat() {
         switch (m.type) {
           case 'history':
             setMessages(m.messages);
+            setBefore((id) => id ?? m.messages.at(-1)?.id ?? 0);
             setPartial('');
             setError('');
             setConnected(true);
@@ -114,5 +117,5 @@ export function useChat() {
     return true;
   }, []);
 
-  return { messages, listening, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send };
+  return { messages, before, listening, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send };
 }

@@ -189,15 +189,33 @@ def pick(message: str, items: list[str], tasks: list[str], previous: str = "", t
 
 
 # How speech recognition writes "Hey Kronos": "Hey, Kranus", "Achronis", "Hey Kron is". The sound before the name may be cut off.
-HEARD_NAME = re.compile(r"(?:\b(?:hey|hay|hee|he|hi|okay|ok)\b\W*(?:[kcq]h?[rl]?\w{1,4}n[aeiou]\w{0,2}(?:s|sh)|kron\W+is|kron\w*|chron\w*)|"
+HEARD_NAME = re.compile(r"(?:\b(?:hey|hay|hee|he|hi|okay|ok|pay|holy|who)\b\W*(?:[kcq]h?[rl]?\w{1,4}n[aeiou]\w{0,2}(?:s|sh)|kron\W+is|kron\w*|chron\w*)|"
                         r"^\W*(?:a|the)?\W?(?:[kc]h?r[aou]+h?n[aeiou]?\w?(?:s|sh)|achron\w*|ron[ou]s|on[ou]s|n[ou]s))\b[\W]*", re.I)
 
 
-def without_name(heard: str) -> str:
-    """What was asked after "Hey Kronos", or nothing if only the name was said. Words from before it are dropped too."""
+def without_name(heard: str, called: bool = False) -> str:
+    """What was asked after "Hey Kronos", or nothing if only the name was said. Words from before it are dropped too.
+    called means the wake model heard the name, so the first two words are the name even when they are spelled in some other way."""
+    heard = heard.strip()
     calls = list(HEARD_NAME.finditer(heard))
-    rest = heard[calls[-1].end():].strip() if calls and calls[0].start() < 60 else heard.strip()
+    if calls and calls[0].start() < 60:
+        rest = heard[calls[-1].end():].strip()
+    elif called:
+        rest = " ".join(heard.split()[2:])
+        rest = rest if len(rest.split()) > 1 else ""
+    else:
+        rest = heard
     return "" if re.fullmatch(r"(?:he|hey|hay|a|the|uh|um)?\W*", rest, re.I) else rest
+
+
+def mend(heard: str, saved: list[str]) -> str:
+    """Puts right what speech recognition often gets wrong in questions about a routine."""
+    heard = re.sub(r"^(?:and my|i) (free|busy)\b", r"am I \1", heard, flags=re.I)
+    heard = re.sub(r"\b(to|at|from|till|until) sex\b", r"\1 6", heard, flags=re.I)
+    names = " ".join(saved).lower()
+    if "gym" in names and "jim" not in names:
+        heard = re.sub(r"\b(?:jim|gem)\b", "gym", heard, flags=re.I)
+    return heard
 
 
 def _named(words: str, names: list[str]) -> str | None:

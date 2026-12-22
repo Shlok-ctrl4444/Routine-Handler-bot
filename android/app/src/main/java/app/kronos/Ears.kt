@@ -198,11 +198,11 @@ class Ears(private val context: Context) {
             tell("listening")
             // After the name it goes back a little, because the question may have started already.
             var sound = speech(if (called) recent.toList() else emptyList(), if (called) PAUSE else PATIENCE)
-            var heard = write(sound)
+            var heard = write(sound, called)
             if (called && heard.isEmpty() && !cancelled) { // only the name so far, so the question is still to come
                 tell("listening")
                 sound = speech(emptyList(), PATIENCE)
-                heard = write(sound)
+                heard = write(sound, false)
             }
             recent.clear()
             if (heard.isNotEmpty() && !cancelled) {
@@ -211,10 +211,10 @@ class Ears(private val context: Context) {
             } else tell(if (cancelled) "waiting" else "silence")
         }
 
-        private fun write(sound: FloatArray?): String {
+        private fun write(sound: FloatArray?, called: Boolean): String {
             if (sound == null) return ""
             tell("understanding")
-            return Engine.understood(models.write(sound))
+            return Engine.understood(models.write(sound), called)
         }
 
         /** Three times "Hey Kronos" in the user's own voice. Keeps how the wake model spells each. */
