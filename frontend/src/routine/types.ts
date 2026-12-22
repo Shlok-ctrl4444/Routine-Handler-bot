@@ -1,4 +1,5 @@
-export type Item = { id: number | null; activity: string; days: string; start: string; end: string | null };
+export type Item = { id: number | null; activity: string; days: string; start: string; end: string | null; remind: number };
+export type Settings = { name: string; morning: string; evening: string };
 export type Task = { id: number; text: string; day: string | null; time: string | null; remind: number };
 
 export type RoutineState = {
@@ -6,6 +7,7 @@ export type RoutineState = {
   /** A changed table waiting for the user's yes. */
   draft: Item[] | null;
   tasks: Task[];
+  settings: Settings;
   facts: { id: number; text: string }[];
   today: string;
   /** Ids of today's finished activities. */
@@ -14,6 +16,7 @@ export type RoutineState = {
 
 export type RoutineChange = { type: 'routine' } & (
   | { action: 'save'; items: Item[] }
+  | ({ action: 'settings' } & Partial<Settings>)
   | { action: 'discard' }
   | { action: 'mark'; id: number; done: boolean }
   | { action: 'add_task'; text: string; day: string | null }

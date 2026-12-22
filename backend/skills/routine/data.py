@@ -4,6 +4,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 
 MAX_ITEMS = 60
+CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
 class Routine:
@@ -19,7 +20,11 @@ class Routine:
                 id INTEGER PRIMARY KEY, text TEXT NOT NULL, day TEXT, time TEXT,
                 remind INTEGER NOT NULL DEFAULT 0, done TEXT);
             CREATE TABLE IF NOT EXISTS facts (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
+            CREATE TABLE IF NOT EXISTS announced (key TEXT PRIMARY KEY, at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
+        if "remind" not in {row["name"] for row in db.execute("PRAGMA table_info(routine)")}:
+            db.execute("ALTER TABLE routine ADD COLUMN remind INTEGER NOT NULL DEFAULT 0")  # files from phase 3
 
     def _all(self, sql: str, *values) -> list[dict]:
         return [dict(row) for row in self.db.execute(sql, values)]
@@ -30,7 +35,7 @@ class Routine:
 
     # Routine
     def items(self) -> list[dict]:
-        return self._all("SELECT id, activity, days, start, end, since FROM routine ORDER BY start, id")
+        return self._all("SELECT id, activity, days, start, end, remind, since FROM routine ORDER BY start, id")
 
     def on(self, day: date) -> list[dict]:
         done = {row["item"] for row in self._all("SELECT item FROM habit_log WHERE day = ?", day.isoformat())}
@@ -47,13 +52,13 @@ class Routine:
                 self.db.execute("DELETE FROM habit_log WHERE item = ?", (gone,))
                 self.db.execute("DELETE FROM routine WHERE id = ?", (gone,))
             for i in items:
-                values = (i["activity"], i["days"], i["start"], i["end"])
+                values = (i["activity"], i["days"], i["start"], i["end"], i["remind"])
                 if i["id"] in kept:
                     kept.discard(i["id"])  # a repeated id becomes a new item
-                    self.db.execute("UPDATE routine SET activity = ?, days = ?, start = ?, end = ? WHERE id = ?",
+                    self.db.execute("UPDATE routine SET activity = ?, days = ?, start = ?, end = ?, remind = ? WHERE id = ?",
                                     (*values, i["id"]))
                 else:
-                    self.db.execute("INSERT INTO routine (activity, days, start, end, since) VALUES (?, ?, ?, ?, ?)",
+                    self.db.execute("INSERT INTO routine (activity, days, start, end, remind, since) VALUES (?, ?, ?, ?, ?, ?)",
                                     (*values, today.isoformat()))
 
     def mark(self, item: int, day: date, done: bool = True):
@@ -94,6 +99,27 @@ class Routine:
     def delete_task(self, task: int):
         self._write("DELETE FROM tasks WHERE id = ?", task)
 
+    # Reminders already given, and the user's choices
+    def announced(self, key: str) -> bool:
+        return bool(self._all("SELECT 1 FROM announced WHERE key = ?", key))
+
+    def claim(self, key: str, now: datetime) -> bool:
+        """True for the first caller only, even when two copies of the app share the file."""
+        with self.db:
+            return self.db.execute("INSERT OR IGNORE INTO announced VALUES (?, ?)", (key, now.isoformat())).rowcount == 1
+
+    def settings(self) -> dict:
+        """The user's name and briefing times. Empty means not set."""
+        return {"name": "", "morning": "", "evening": "", **{r["name"]: r["value"] for r in self._all("SELECT * FROM settings")}}
+
+    def set(self, name: str, value: str):
+        value = re.sub(r"\s+", " ", str(value or "")).strip()[:40]
+        if name not in ("name", "morning", "evening"):
+            raise ValueError("Unknown setting.")
+        if name != "name" and value and not CLOCK.fullmatch(value):
+            raise ValueError("Check the briefing time.")
+        self._write("INSERT INTO settings VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", name, value)
+
     # Facts
     def facts(self) -> list[dict]:
         return self._all("SELECT id, text FROM facts ORDER BY id")
@@ -120,8 +146,9 @@ def clean(item: dict) -> dict:
     if not days:
         raise ValueError(f"Pick at least one day for {activity}.")
     for value in (start, end):
-        if value is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(value)):
+        if value is not None and not CLOCK.fullmatch(str(value)):
             raise ValueError(f"Check the time for {activity}.")
     if start is None:
         raise ValueError(f"Add a start time for {activity}.")
-    return {"id": item.get("id"), "activity": activity, "days": days, "start": start, "end": None if end == start else end}
+    return {"id": item.get("id"), "activity": activity, "days": days, "start": start,
+            "end": None if end == start else end, "remind": int(bool(item.get("remind")))}

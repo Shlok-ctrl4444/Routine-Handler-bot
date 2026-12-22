@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../avatar/Avatar';
 import { DraftCard } from '../routine/DraftCard';
 import { RoutinePage } from '../routine/RoutinePage';
+import { SoundPrompt } from '../voice/SoundPrompt';
 import { TalkButton } from '../voice/TalkButton';
 import { useChat } from './useChat';
 
 export function Chat() {
-  const { messages, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
+  const { messages, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
   const [page, setPage] = useState<'chat' | 'routine'>('chat');
   const [listening, setListening] = useState(false);
   const thinking = state === 'thinking';
@@ -19,6 +20,11 @@ export function Chat() {
   useLayoutEffect(() => {
     if (follow.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [messages, partial, thinking, page, routine?.draft]);
+
+  // On the chat page the reminder is already in the conversation.
+  useEffect(() => {
+    if (page === 'chat') setLastAlert('');
+  }, [page, lastAlert, setLastAlert]);
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
@@ -84,6 +90,8 @@ export function Chat() {
         {page === 'chat' && routine?.draft && !thinking && (
           <DraftCard draft={routine.draft} saved={routine.items} change={send} onEdit={() => setPage('routine')} />
         )}
+        {page === 'routine' && lastAlert && <p role="alert">{lastAlert}</p>}
+        {player && <SoundPrompt player={player} />}
         <p className="status" role="status">
           {!connected ? 'Connecting to the assistant...' : error}
         </p>
@@ -97,7 +105,10 @@ export function Chat() {
               setPage('chat');
               follow.current = true;
             }}
-            onListening={setListening}
+            onListening={(on) => {
+              setListening(on);
+              micOpen.current = on;
+            }}
             onSound={send}
             onProblem={setError}
           />

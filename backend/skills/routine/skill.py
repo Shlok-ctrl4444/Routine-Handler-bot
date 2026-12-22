@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from backend.skills.routine import instructions
+from backend.skills.routine import instructions, reminders
 from backend.skills.routine.data import Routine
 from backend.skills.routine.describe import describe_day, from_model, lasting
 from backend.skills.routine.times import (DAY, clocks, day_part, days, find_day, join, minutes, say_day, say_days, say_time,
@@ -11,6 +11,8 @@ from backend.skills.routine.times import (DAY, clocks, day_part, days, find_day,
 
 YES = re.compile(r"\b(yes|yeah|yep|yup|sure|ok|okay|save|correct|confirm|perfect|looks good|that's right|go ahead)\b", re.I)
 NO = re.compile(r"\b(no|nope|not|cancel|discard|don't|never ?mind|wait|but|wrong)\b", re.I)
+# "every day", "on weekdays", "Mondays"; but not "on Monday", which is one day.
+REGULAR = re.compile(r"\b(every|each|daily|weekdays|weekends|(mon|tues|wednes|thurs|fri|satur|sun)days)\b", re.I)
 STOP = set("a an the my to of for and at in on with some do go have i me up task reminder time session".split())
 NO_ROUTINE = ("I don't have your routine yet. Tell me about a usual day with times, "
               "for example: I wake at 7, work from 9 to 5 and go to bed at 11.")
@@ -31,13 +33,14 @@ class RoutineSkill:
 
     # What the page and the chat model need to know
     def state(self, now: datetime) -> dict:
-        return {"items": self.data.items(), "draft": self.draft, "facts": self.data.facts(), "tasks": self.data.tasks(),
+        return {"items": self.data.items(), "draft": self.draft, "facts": self.data.facts(), "tasks": self.data.tasks(), "settings": self.data.settings(),
                 "today": now.date().isoformat(), "done": [i["id"] for i in self.data.on(now.date()) if i["done"]]}
 
     def background(self) -> str:
         """Goes into the chat model's instructions, so it only changes when the user's data does."""
-        items, tasks, facts = self.data.items(), self.data.tasks(), self.data.facts()
-        lines = ["The user's routine:"] + [f"- {describe(i)}" for i in items] if items else ["The user has not given a routine yet."]
+        items, tasks, facts, name = self.data.items(), self.data.tasks(), self.data.facts(), self.data.settings()["name"]
+        lines = [f"The user's name is {name}."] if name else []
+        lines += ["The user's routine:"] + [f"- {describe(i)}" for i in items] if items else ["The user has not given a routine yet."]
         if tasks:
             lines += ["Open tasks:"] + [f"- {t['text']}" for t in tasks[:15]]
         if facts:
@@ -72,7 +75,8 @@ class RoutineSkill:
                     return Answer("Okay, I didn't save that.", True)
             elif YES.search(message):
                 self.save(self.draft, now)
-                return Answer("Saved. You can ask me about your day any time.", True)
+                return Answer("Saved. " + ("You can ask me about your day any time." if any(i["remind"] for i in self.data.items())
+                                          else "On the My routine page you can turn on reminders and daily briefings."), True)
         line = self._obvious(message) or await self._pick(message, previous)
         action, _, rest = line.strip().partition(" ")
         parts = [p.strip() for p in rest.split("|")]
@@ -91,8 +95,12 @@ class RoutineSkill:
         s = message.strip()
         if "?" not in s and len(clocks(s)) >= 3 and not re.match(r"(please )?(add|move|remind|change)\b", s, re.I):
             return "routine"
+        if m := re.fullmatch(r"(?:my name is|call me|i am called|i'm called) ([\w'’-]+)[.!]*", s, re.I):
+            return f"name {m[1]}"
         if m := re.match(r"(?:please )?remember (?!to\b)(?:that )?(.+)", s, re.I | re.S):
             return f"remember {m[1].replace('|', ' ')}"
+        if re.match(r"(what|which|list|show|read|tell|do i have)\b.*\b(reminders|tasks|to-?dos?|to-do list)\b", s, re.I):
+            return "tasks"
         if m := re.match(r"(?:am i|will i be) (?:free|busy|available)\b(.*)", s, re.I):
             return f"free {m[1].strip(' ?').replace('|', ' ') or 'today'}"
         if re.match(r"(when|what time|(what|which) days?|how long) (do|does|is|are|am|will)\b", s, re.I):
@@ -108,6 +116,12 @@ class RoutineSkill:
         action, row = what.get("action"), what.get("id")
         if action == "save":
             self.save(what["items"], now)
+        elif action == "settings":
+            before = {a.key for a in reminders.due(self.data, now)}
+            for name in ("name", "morning", "evening"):
+                if name in what:
+                    self.data.set(name, what[name])
+            reminders.skip_past(self.data, now, before)
         elif action == "discard":
             self.draft = None
         elif action == "mark":
@@ -122,7 +136,9 @@ class RoutineSkill:
             self.data.delete_fact(int(row))
 
     def save(self, items: list[dict], now: datetime):
+        before = {a.key for a in reminders.due(self.data, now)}
         self.data.replace(items, now.date())
+        reminders.skip_past(self.data, now, before)
         self.draft = None
 
     def _names(self) -> str:
@@ -239,20 +255,53 @@ class RoutineSkill:
 
     # Changes that are saved at once
     def _do_task(self, parts, message, now, remind=False):
+        if remind and REGULAR.search(message):
+            return self._remind_regularly(parts[0], message, now)
         text, words = parts[0], trusted(parts[1], message)
         day, clock = when(words, now) if words else (None, None)
+        if remind and not clocks(message) and find_day(message, now)[0] is None and clock is None and (items := find(text, self.data.items(), "activity")):
+            return self._remind_of(items[0], now)
         if remind and clock is None:
-            return Answer(f"What time should I note for {text}?" if text else "What should I remind you about, and when?")
+            return Answer(f"What time should I remind you to {text}?" if text else "What should I remind you about, and when?")
+        if remind and datetime.combine(day, clock) <= now:
+            return Answer(f"{capital(say_time(clock))} {say_day(day, now.date())} has already passed. When should I remind you?")
         task = {"text": text, "day": day and day.isoformat(), "time": clock and clock.strftime("%H:%M"), "remind": remind}
         self.data.add_task(text, day, task["time"], remind)
         if remind:
-            return Answer(f"Saved: {self._say_task(task, now)}. I can't alert you yet, so please keep another alarm for now.", True)
+            return Answer(f"Saved: {self._say_task(task, now)}. I'll remind you as long as the assistant is open.", True)
         return Answer(f"Added to your tasks: {self._say_task(task, now)}.", True)
 
     def _do_remind(self, parts, message, now):
         return self._do_task(parts, message, now, remind=True)
 
+    def _remind_regularly(self, text, message, now):
+        """"Remind me to take my pills every day at 8" becomes part of the routine."""
+        found = span(find_day(message, now)[1], day_part(message))
+        if not found:
+            return Answer(f"What time should I remind you to {text}?")
+        item = {"id": None, "activity": capital(text), "days": days(message), "start": found[0], "end": found[1], "remind": 1}
+        return self._propose(self._table() + [item], f"I'll add {describe(item, False)}, with a reminder. Shall I save it?")
+
+    def _remind_of(self, item, now):
+        before = {a.key for a in reminders.due(self.data, now)}
+        self.data.replace([{**i, "remind": i["remind"] or i["id"] == item["id"]} for i in self.data.items()], now.date())
+        reminders.skip_past(self.data, now, before)
+        return Answer(f"I'll remind you: {describe(item, False)}.", True)
+
+    def _do_name(self, parts, message, now):
+        self.data.set("name", capital(parts[0]))
+        return Answer(f"Nice to meet you, {capital(parts[0])}.", True)
+
     def _do_done(self, parts, message, now):
+        names = [n for n in re.split(r",|\band\b", parts[0]) if n.strip()]
+        everything = re.search(r"\b(all of (them|it)|everything|them all|all my \w+)\b", message, re.I)
+        today = [i for i in self.data.on(now.date()) if not i["done"]]
+        several = ([i for i in today if i["start"] <= now.strftime("%H:%M")] if everything
+                   else [i for i in today if any(i in find(n, today, "activity") for n in names)] if len(names) > 1 else [])
+        if len(several) > 1:
+            for i in several:
+                self.data.mark(i["id"], now.date())
+            return Answer(f"Nice. I marked {join([i['activity'].lower() for i in several])} done for today.", True)
         items = find(parts[0], self.data.on(now.date()), "activity")
         tasks = find(parts[0], self.data.tasks(), "text")
         if items and not (tasks and len(tasks) < len(items)):

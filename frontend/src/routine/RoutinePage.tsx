@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { DAY_NAMES, sayDate, sayTime, sayTimes, weekday, type Change, type Item, type RoutineState } from './types';
+import { PopUps } from './PopUps';
+import { DAY_NAMES, sayDate, sayTime, sayTimes, weekday, type Change, type Item, type RoutineState, type Settings } from './types';
 
 type Props = { routine: RoutineState; change: Change };
 
@@ -64,8 +65,9 @@ export function RoutinePage({ routine, change }: Props) {
           <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Due date, optional" />
           <button disabled={!task.trim()}>Add</button>
         </form>
-        <p className="hint">Reminders are saved here, but the assistant can't alert you yet.</p>
       </section>
+
+      <Reminders settings={routine.settings} change={change} />
 
       <Table routine={routine} change={change} />
 
@@ -82,6 +84,59 @@ export function RoutinePage({ routine, change }: Props) {
         </ul>
       </section>
     </div>
+  );
+}
+
+function Reminders({ settings, change }: { settings: Settings; change: Change }) {
+  const [name, setName] = useState(settings.name);
+  useEffect(() => setName(settings.name), [settings.name]);
+  const briefing = (key: 'morning' | 'evening', label: string, usual: string) => (
+    <li>
+      <label>
+        <input
+          type="checkbox"
+          checked={!!settings[key]}
+          onChange={(e) => change({ type: 'routine', action: 'settings', [key]: e.target.checked ? usual : '' })}
+        />
+        {label}
+      </label>
+      {settings[key] && <TimeField label={`${label} time`} value={settings[key]} onSave={(time) => change({ type: 'routine', action: 'settings', [key]: time })} />}
+    </li>
+  );
+  return (
+    <section>
+      <h2>Reminders and briefings</h2>
+      <label className="name">
+        Your name
+        <input
+          value={name}
+          maxLength={40}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => name !== settings.name && change({ type: 'routine', action: 'settings', name })}
+        />
+      </label>
+      <ul>
+        {briefing('morning', 'Morning briefing', '07:30')}
+        {briefing('evening', 'Evening check-in', '21:00')}
+      </ul>
+      <PopUps />
+      <p className="hint">Reminders work while the assistant is running and this page is open, even behind other windows.</p>
+    </section>
+  );
+}
+
+/** Saves when the field is left, so half-typed times are not sent. */
+function TimeField({ label, value, onSave }: { label: string; value: string; onSave: (time: string) => void }) {
+  const [time, setTime] = useState(value);
+  useEffect(() => setTime(value), [value]);
+  return (
+    <input
+      type="time"
+      aria-label={label}
+      value={time}
+      onChange={(e) => setTime(e.target.value)}
+      onBlur={() => (time ? time !== value && onSave(time) : setTime(value))}
+    />
   );
 }
 
@@ -149,11 +204,15 @@ function Table({ routine, change }: Props) {
               </button>
             ))}
           </div>
+          <label className="remind">
+            <input type="checkbox" checked={!!row.remind} onChange={(e) => set(row.key, { remind: Number(e.target.checked) })} />
+            Remind me when it starts
+          </label>
         </div>
       ))}
       <div className="actions">
         <button
-          onClick={() => update([...rows, { id: null, activity: '', days: '0123456', start: '', end: null, key: nextKey++ }])}
+          onClick={() => update([...rows, { id: null, activity: '', days: '0123456', start: '', end: null, remind: 0, key: nextKey++ }])}
         >
           Add activity
         </button>

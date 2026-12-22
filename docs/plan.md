@@ -251,8 +251,10 @@ Test the laptop first, including the finished character, then build the assistan
    - Done when the first spoken word arrives within 2.5 seconds on most of 20 test questions.
 
      Phase 1 measured 3 to 8 seconds. To close the gap, recognise speech while the user is still talking, start with a short opening phrase, and compare Piper with Kokoro.
-5. **Reminders and briefings.** Add the scheduler, morning briefing, evening check-in and the optional Notion import.
+5. **Reminders and briefings (done, except the Notion import).** Add the scheduler, morning briefing, evening check-in and the optional Notion import.
    - Done when a full day of reminders arrives on time, with none missed or repeated.
+   - A simulated full day passed, including a closed page, a busy moment and midnight. A separate test covers restarts. Two real reminders arrived within a second or so of their time.
+   - The Notion import needs the user's own Notion connection, so it waits until someone wants it.
 6. **The character.** Load `avatar.glb`, connect the speech audio to its controller, and tune the glow, lighting and camera.
    - Done when all four states show correctly, the glow matches the voice by eye, and the page holds 30 fps while the assistant talks.
 

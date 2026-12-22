@@ -58,3 +58,7 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; margin: 0; fl
 .draft li { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 4px 0; }
 .draft li span:first-child { flex: 1 1 100px; font-weight: 600; }
 .draft .removed { color: #9fb9c6; text-decoration: line-through; }
+.row > .remind { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
+.name { display: flex; align-items: center; gap: 10px; }
+.name input { flex: 1; }
+[role='alert'] { margin: 0; padding: 10px 14px; border: 1px solid #38d6ff; border-radius: 12px; background: #162833; }

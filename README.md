@@ -2,7 +2,7 @@
 
 A daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, with no cloud model.
 
-**Status:** phases 1 (testing the laptop), 2 (text chat) and 3 (the routine skill) of 6 are done. The 3D character is on the page and a trial adds the voice. Reminders are saved, but the assistant can't alert you until phase 5.
+**Status:** phases 1 (testing the laptop), 2 (text chat), 3 (the routine skill) and 5 (reminders and briefings) of 6 are done. The 3D character is on the page and a trial adds the voice. Phase 4, a faster voice, and phase 6, tuning the character, are left. Importing from Notion is not built.
 
 - [docs/plan.md](docs/plan.md): architecture, tech stack and the six phases
 - [docs/phase-1-results.md](docs/phase-1-results.md): what was measured and what it decided
@@ -36,12 +36,15 @@ Describe a usual day with times to set up your routine, then check the table and
 - "Remind me to call home at 7", "I need to buy milk tomorrow", "I finished my workout"
 - "Move lunch to 1:30", "Add piano every Monday at 5 pm", "How was my week?"
 - "Remember I don't take calls before 10"
+- "Remind me to take my vitamins every day at 9 pm", "Remind me about gym"
+
+Reminders, a morning briefing and an evening check-in are spoken in the trial and shown in the chat. Turn them on, and allow pop-up notifications, on the My routine page. They work while the assistant is running and its page is open. A one-time reminder missed while it was closed is given when you open it again; a routine activity is only announced up to 15 minutes late.
 
 The model only picks the action and copies your words. Python in [backend/skills/routine/](backend/skills/routine/) does the dates, the schedule and the wording. Changes to the routine wait for your yes, and the My routine page shows everything saved.
 
 ## Tests
 
-To check the real model on 45 sample questions, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh`.
+To check the real model on 54 sample questions, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh`.
 
 Run the other tests with `.venv\Scripts\python -m pytest backend`. To work on the page, run the assistant and then `npm run dev` in `frontend`.
 

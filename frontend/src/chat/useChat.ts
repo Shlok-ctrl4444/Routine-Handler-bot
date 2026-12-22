@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RoutineChange, RoutineState } from '../routine/types';
+import { popUp } from '../routine/PopUps';
 import { Player } from '../voice/player';
 
 export type Message = { id: number; role: 'user' | 'assistant'; content: string; stopped: boolean };
@@ -7,6 +8,7 @@ export type Message = { id: number; role: 'user' | 'assistant'; content: string;
 type ServerMessage =
   | { type: 'history'; messages: Message[]; voice: boolean }
   | { type: 'message'; message: Message }
+  | { type: 'alert'; message: Message; aloud: boolean }
   | { type: 'state'; state: 'idle' | 'thinking' | 'speaking' }
   | { type: 'token'; text: string }
   | { type: 'done'; message: Message | null }
@@ -22,9 +24,12 @@ export function useChat() {
   const [state, setState] = useState<'idle' | 'thinking' | 'speaking'>('idle');
   const [player, setPlayer] = useState<Player | null>(null);
   const [playing, setPlaying] = useState(false);
+  /** While the microphone is open, a reminder is shown but not spoken over the user. */
+  const listening = useRef(false);
   const speaker = useRef<Player | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
+  const [lastAlert, setLastAlert] = useState('');
   const [routine, setRoutine] = useState<RoutineState | null>(null);
   const socket = useRef<WebSocket | null>(null);
 
@@ -51,6 +56,14 @@ export function useChat() {
             break;
           case 'message':
             setMessages((all) => [...all, m.message]);
+            break;
+          case 'alert':
+            setMessages((all) => [...all, m.message]);
+            setLastAlert(m.message.content);
+            if (m.aloud) {
+              if (!listening.current) speaker.current?.expect();
+              popUp(m.message.content);
+            }
             break;
           case 'state':
             setState(m.state);
@@ -97,5 +110,5 @@ export function useChat() {
     return true;
   }, []);
 
-  return { messages, routine, partial, state, playing, player, connected, error, setError, send };
+  return { messages, listening, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send };
 }

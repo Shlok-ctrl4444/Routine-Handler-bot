@@ -75,7 +75,18 @@ FRESH = {"fresh student": (STUDENT, [
     ("cancel", r"didn't save"),
     ("did I do well this week?", r"last seven days"),
     ("I'm feeling tired today", None),
-    ("what have I told you about myself?", r"haven't asked me|You told me")])}
+    ("what have I told you about myself?", r"haven't asked me|You told me")]),
+    # Added with reminders, in phase 5
+    "reminders": (STUDENT, [
+    ("Remind me to take my vitamins every day at 9 pm", r"take (my )?vitamins at 9 PM every day, with a reminder\. Shall I"),
+    ("yes", r"^Saved"),
+    ("remind me about gym", r"I'll remind you: gym from 7 PM"),
+    ("Can you remind me when it's time to study?", r"I'll remind you: study from 4 PM"),
+    ("remind me to stretch in ten minutes", r"stretch at 3:30 PM today"),
+    ("I did college and lunch", r"marked college and lunch done"),
+    ("call me Sam", r"Nice to meet you, Sam"),
+    ("remind me on friday at 6 to call grandma", r"call grandma at 6 (AM|PM) on Friday"),
+    ("what reminders do I have?", r"2 open: .*stretch.*grandma")])}
 
 # (description, expected rows as "days start end word")
 SETUPS = [

@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sys
+import time
 import webbrowser
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -18,12 +19,14 @@ from fastapi.staticfiles import StaticFiles
 from backend.brain.model import ROOT, LocalModel, ModelError
 from backend.brain.prompt import build
 from backend.memory.store import Store
+from backend.skills.routine import reminders
 from backend.skills.routine.data import Routine
 from backend.skills.routine.skill import RoutineSkill
 from backend.voice.voice import HEARING_RATE, MAX_SECONDS, LocalVoice, Sentences
 
 PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
 MAX_MESSAGE = 4000
+CHECK_SECONDS = 2  # how often reminders are looked at
 # 5173 is the Vite development server.
 ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in (PORT, 5173)}
 
@@ -35,6 +38,7 @@ class Chat:
         self.socket, self.store, self.model, self.voice, self.turn = socket, store, model, voice, turn
         self.skill, self.pages = skill, pages
         self.answer: asyncio.Task | None = None
+        self.last_used = time.monotonic()
 
     async def send(self, **message):
         try:
@@ -130,6 +134,30 @@ class Chat:
             await self.send(type="error", text=problem)
         await self.send(type="state", state="idle")
 
+    @property
+    def busy(self) -> bool:
+        return self.answer is not None and not self.answer.done()
+
+    async def announce(self, text: str):
+        """Says something the user did not ask for: a reminder or a briefing."""
+        message = self.store.add(self.conversation, "assistant", text)
+        for page in list(self.pages):
+            if page.conversation == self.conversation:
+                await page.send(type="alert", message=message, aloud=page is self)
+        if self.voice:
+            self.answer = asyncio.create_task(self.read_out(text))
+
+    async def read_out(self, text: str):
+        cutter, sentences = Sentences(), asyncio.Queue()
+        for sentence in [*cutter.add(text), *cutter.rest(), None]:
+            sentences.put_nowait(sentence)
+        await self.send(type="state", state="speaking")
+        try:
+            await self.speak(sentences)
+        except asyncio.CancelledError:
+            pass  # stopped by the user
+        await self.send(type="state", state="idle")
+
     async def run(self):
         self.pages.add(self)
         await self.show_history()
@@ -140,6 +168,7 @@ class Chat:
                 frame = await self.socket.receive()
                 if frame["type"] == "websocket.disconnect":
                     break
+                self.last_used = time.monotonic()
                 if sound := frame.get("bytes"):
                     if not self.voice:
                         await self.send(type="error", text="Voice is not turned on.")
@@ -183,6 +212,24 @@ class Chat:
             await self.stop()
 
 
+async def check_reminders(skill: RoutineSkill, pages: set[Chat], now: datetime):
+    """Announces what is due on the page used last. With no page open, or mid-answer, it waits for the next check."""
+    page = max(pages, key=lambda p: p.last_used, default=None)
+    if page is None or page.busy:
+        return
+    if texts := [a.text for a in reminders.due(skill.data, now) if skill.data.claim(a.key, now)]:
+        await page.announce(" ".join(texts))
+
+
+async def keep_checking(skill: RoutineSkill, pages: set[Chat]):
+    while True:
+        try:
+            await check_reminders(skill, pages, datetime.now())
+        except Exception:
+            logging.exception("Checking reminders failed")  # try again at the next check
+        await asyncio.sleep(CHECK_SECONDS)
+
+
 def create_app(store: Store, model, voice=None) -> FastAPI:
     skill = RoutineSkill(Routine(store.db), model)
     pages: set[Chat] = set()
@@ -194,7 +241,9 @@ def create_app(store: Store, model, voice=None) -> FastAPI:
             await skill.warm_up()
             if voice:
                 await asyncio.to_thread(voice.load)
+            checking = asyncio.create_task(keep_checking(skill, pages))
             yield
+            checking.cancel()
         finally:
             await model.close()
             store.close()
@@ -211,7 +260,7 @@ def create_app(store: Store, model, voice=None) -> FastAPI:
         await socket.accept()
         await Chat(socket, store, model, voice, skill, turn, pages).run()
 
-    page = ROOT / "frontend/dist"
+    page = ROOT / os.environ.get("ASSISTANT_PAGE", "frontend/dist")
     if page.exists():
         app.mount("/", StaticFiles(directory=page, html=True))
     return app

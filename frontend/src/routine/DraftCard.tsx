@@ -2,7 +2,7 @@ import { sayDays, sayTimes, type Change, type Item } from './types';
 
 type Props = { draft: Item[]; saved: Item[]; change: Change; onEdit: () => void };
 
-const same = (a: Item, b: Item) => a.activity === b.activity && a.days === b.days && a.start === b.start && a.end === b.end;
+const same = (a: Item, b: Item) => a.activity === b.activity && a.days === b.days && a.start === b.start && a.end === b.end && !a.remind === !b.remind;
 
 /** Shows what a proposed change adds and removes, and asks for a yes. */
 export function DraftCard({ draft, saved, change, onEdit }: Props) {
@@ -13,6 +13,7 @@ export function DraftCard({ draft, saved, change, onEdit }: Props) {
       <span>{item.activity}</span>
       <span>{sayTimes(item)}</span>
       <span>{sayDays(item.days)}</span>
+      {!!item.remind && <span>Reminder on</span>}
       {removed.length > 0 && <span>{kind === 'added' ? 'New' : 'Remove'}</span>}
     </li>
   );

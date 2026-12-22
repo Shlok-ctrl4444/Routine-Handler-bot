@@ -17,6 +17,11 @@ export class Player {
     return this.context.resume();
   }
 
+  /** False until the browser has allowed sound. */
+  get awake() {
+    return this.context.state === 'running';
+  }
+
   /** A new answer is coming, so let its sound through. */
   expect() {
     this.muted = false;

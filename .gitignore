@@ -9,3 +9,4 @@ server.log
 frontend/dist/
 *.tsbuildinfo
 .pytest_cache/
+frontend/dist-test/
