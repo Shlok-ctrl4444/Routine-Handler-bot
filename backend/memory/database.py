@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 2
+VERSION = 3
 KEEP_BACKUPS = 7
 CLOCK = "({0} GLOB '[0-2][0-9]:[0-5][0-9]' AND {0} < '24:00')"
 
@@ -45,7 +45,8 @@ TABLES = {
         day TEXT CHECK (day IS date(day)),
         time TEXT CHECK (time IS NULL OR {CLOCK.format('time')}),
         remind INTEGER NOT NULL DEFAULT 0 CHECK (remind IN (0, 1)),
-        done TEXT CHECK (done IS strftime('%Y-%m-%dT%H:%M:%S', done)))""",
+        done TEXT CHECK (done IS strftime('%Y-%m-%dT%H:%M:%S', done)),
+        end TEXT CHECK (end IS NULL OR {CLOCK.format('end')}))""",
     "facts": """(
         id INTEGER PRIMARY KEY,
         text TEXT NOT NULL UNIQUE CHECK (trim(text) <> ''),
@@ -57,8 +58,9 @@ TABLES = {
         all_day INTEGER NOT NULL CHECK (all_day IN (0, 1)), busy INTEGER NOT NULL CHECK (busy IN (0, 1)))""",
     "settings": "(name TEXT PRIMARY KEY, value TEXT NOT NULL)",
 }
-# Columns that older files don't have yet: "remind" came in phase 3, the others with version 2.
-NEW_COLUMNS = {"routine": {"remind": "INTEGER NOT NULL DEFAULT 0"}, "messages": {"source": "TEXT"}, "facts": {"noticed": "TEXT", "day": "TEXT"}}
+# Columns that older files don't have yet: "remind" came in phase 3, "end" with version 3, the others with version 2.
+NEW_COLUMNS = {"routine": {"remind": "INTEGER NOT NULL DEFAULT 0"}, "messages": {"source": "TEXT"}, "facts": {"noticed": "TEXT", "day": "TEXT"},
+               "tasks": {"end": "TEXT"}}
 INDEXES = {
     "messages_by_conversation": "messages(conversation, id)",
     "habits_by_day": "habit_log(day)",

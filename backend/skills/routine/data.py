@@ -73,17 +73,18 @@ class Routine:
 
     # Tasks and reminders
     def tasks(self) -> list[dict]:
-        return self._all("SELECT id, text, day, time, remind, done FROM tasks WHERE done IS NULL ORDER BY day IS NULL, day, time IS NULL, time, id")
+        return self._all("SELECT id, text, day, time, end, remind, done FROM tasks WHERE done IS NULL ORDER BY day IS NULL, day, time IS NULL, time, id")
 
-    def add_task(self, text: str, day: date | None = None, time: str | None = None, remind: bool = False) -> int:
-        return self._write("INSERT INTO tasks (text, day, time, remind) VALUES (?, ?, ?, ?)", short(text),
-                           day and day.isoformat(), time, remind)
+    def add_task(self, text: str, day: date | None = None, time: str | None = None, remind: bool = False,
+                 end: str | None = None) -> int:
+        return self._write("INSERT INTO tasks (text, day, time, remind, end) VALUES (?, ?, ?, ?, ?)", short(text),
+                           day and day.isoformat(), time, remind, end)
 
     def finish_task(self, task: int, now: datetime):
         self._write("UPDATE tasks SET done = ? WHERE id = ?", now.isoformat(timespec="seconds"), task)
 
     def finished_tasks(self, since: date) -> list[dict]:
-        return self._all("SELECT id, text, day, time, remind, done FROM tasks WHERE done >= ? ORDER BY done", since.isoformat())
+        return self._all("SELECT id, text, day, time, end, remind, done FROM tasks WHERE done >= ? ORDER BY done", since.isoformat())
 
     def delete_task(self, task: int):
         self._write("DELETE FROM tasks WHERE id = ?", task)

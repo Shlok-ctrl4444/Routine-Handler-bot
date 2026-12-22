@@ -63,7 +63,7 @@ export function RoutinePage({ routine, change }: Props) {
                 {t.text}
               </label>
               <span className="hint">
-                {[t.day && sayDate(t.day), t.time && sayTime(t.time)].filter(Boolean).join(', ')}
+                {[t.day && sayDate(t.day), t.time && sayTime(t.time) + (t.end ? ` to ${sayTime(t.end)}` : '')].filter(Boolean).join(', ')}
               </span>
               <Remove name={t.text} onClick={() => change({ type: 'routine', action: 'delete_task', id: t.id })} />
             </li>

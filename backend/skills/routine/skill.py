@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from backend.memory.database import transaction
-from backend.skills.routine import instructions, reminders
+from backend.skills.routine import instructions, plans, reminders
 from backend.skills.routine.calendar import DAYS_AHEAD
 from backend.skills.routine.data import Routine
 from backend.skills.routine.describe import describe_day, from_model, lasting
@@ -19,6 +19,7 @@ IT = re.compile(r"(it|that|this|one|them|those|event|an event|a reminder|a task|
 QUESTION_OR_ORDER = re.compile(r"(what|whats|when|which|who|how|why|where|am i|do i|did|is|are|can|could|add|put|create|move|change|delete|remove|"
                                r"remember|remind me (to|about)|show|tell|list|call me|my name|i (finished|did|have done))\b", re.I)
 AGREED = re.compile(r"(?:yes|yeah|yep|yup|sure|ok|okay|correct|perfect)\b[\s,.!]*(?:and |please |now )*(.+)", re.I | re.S)
+ORDER = re.compile(r"(?:(?:can|could|will|would) you |please |now |ok(?:ay)? )*(?:add|put|save|include)\b", re.I)
 DELETE = re.compile(r"(?:(?:no|please|i said|i meant|i told you to|can you|could you|now|and|just|why\b.{0,80}?)[\s,.!?]*)*"
                     r"(?:delete|remove|cancel|get rid of)\b", re.I | re.S)
 DELETE_FILLER = re.compile(r"\b(delete|remove|cancel|get rid of|no|please|i said|i meant|i told you to|can you|could you|now|just|why|is|are|it|its|still|there|"
@@ -57,6 +58,7 @@ class RoutineSkill:
         self.data, self.model = data, model
         self.draft: list[dict] | None = None  # a changed table waiting for the user's yes
         self.asked: Asked | None = None
+        self.plan: tuple[date, list[dict]] | None = None  # steps suggested in the chat, waiting for the user's yes
         self.history: list[dict] = []
         self.last_task: int | None = None  # saved most recently, so "no, at 6" can correct it
         self.topic: tuple[str, datetime] | None = None  # the item talked about last, for "push it back an hour"
@@ -89,6 +91,13 @@ class RoutineSkill:
         if facts:
             lines += ["What you know about the user:"] + [f"- {f['text']}" for f in facts[-30:]]
         return "\n".join(lines)
+
+    def about_day(self, message: str, now: datetime) -> str:
+        """What is on the day the message is about. Without it a model puts Monday's class on Wednesday."""
+        day = find_day(message, now)[0]
+        if not day or not now.date() <= day <= now.date() + timedelta(14):
+            return ""
+        return f"On {day:%A} {day.day} {day:%B} the user has only this planned: {join([slot(i) for i in self._timed(day)]) or 'nothing'}."
 
     # Answering
     async def answer(self, message: str, previous: str, now: datetime, history: list[dict] | None = None) -> Answer | None:
@@ -155,7 +164,7 @@ class RoutineSkill:
         self.asked = Asked(action, text, day, now, message, days)
         return Answer(question)
 
-    def _once(self, text: str, day: date | None, clock: time | None, action: str, now: datetime) -> Answer:
+    def _once(self, text: str, day: date | None, clock: time | None, action: str, now: datetime, end: str | None = None) -> Answer:
         """Saves something that happens once. action "task" needs no time; "once" and "remind" do."""
         if IT.fullmatch(text.strip()):
             if not (self.asked and self.asked.text and now - self.asked.at < timedelta(minutes=10)):
@@ -168,19 +177,21 @@ class RoutineSkill:
             return self._ask(question, action, text, now, day)
         if clock and action != "task" and datetime.combine(day, clock) <= now:
             return self._ask(f"{capital(say_time(clock))}{name} has already passed. When should I remind you?", action, text, now)
-        task = {"text": text, "day": day and day.isoformat(), "time": clock and clock.strftime("%H:%M")}
+        task = {"text": text, "day": day and day.isoformat(), "time": clock and clock.strftime("%H:%M"), "end": end}
         self.topic = text, now
         with transaction(self.data.db):
             for t in self.data.tasks():
                 if (day or clock) and not t["day"] and not t["time"] and name_words(t["text"]) == name_words(text):
                     self.data.delete_task(t["id"])  # the same thing, now with a time
-            self.last_task = self.data.add_task(text, day, task["time"], action != "task")
+            self.last_task = self.data.add_task(text, day, task["time"], action != "task", end)
         if action != "task":
             return Answer(f"Saved: {self._say_task(task, now)}. I'll remind you as long as the assistant is open.", True)
         return Answer(f"Added to your tasks: {self._say_task(task, now)}.", True)
 
     async def _answer(self, message: str, previous: str, now: datetime) -> Answer | None:
         if answer := self._follow_up(message, previous, now):
+            return answer
+        if answer := self._about_plan(message, now):
             return answer
         if (m := AGREED.fullmatch(message.strip())) and QUESTION_OR_ORDER.match(m[1]):  # "Yeah. Tell me about my class"
             if self.draft is None:
@@ -213,6 +224,9 @@ class RoutineSkill:
         if action in ("add", "change", "delete") and re.match(r"\s*(do i|did i|have i|is|are|am i|does|when|what|which|how)\b", message, re.I):
             # A question never changes anything.
             action = "when" if find(self._clean(parts[0]), self.data.items(), "activity") else "schedule"
+        if ORDER.match(message) and (action in ("schedule", "list", "tasks", "left", "next") or action in ("add", "task", "remind") and re.match(
+                r"(all|everything|these|those)\b( of (this|that|it|them|these|those))?($| (to|in|into|on|for)\b)", parts[0], re.I)):  # it asked to add something, not to hear the plan
+            return self._ask("What should I add, and at what time?", "once", "", now, find_day(message, now)[0])
         if action == "routine":
             return await self._read_routine(message, now)
         if action == "task" and re.search(r"\bremind me\b|\bdon't let me forget\b", message, re.I):
@@ -237,11 +251,71 @@ class RoutineSkill:
         method = getattr(self, f"_do_{action}", None)
         return method(parts, message, now) if method else None
 
+    def _about_plan(self, message: str, now: datetime) -> Answer | None:
+        """Offers to save the steps a chat model just suggested, or handles the yes or no to that offer."""
+        if self.plan:
+            (day, steps), self.plan = self.plan, None
+            left_out = re.search(r"\b(?:without|except|but not|skip|leave out|not)\b(.+)", message, re.I)
+            if left_out and (YES.search(message[:left_out.start()]) or not NO.match(message.strip())):
+                gone = [s for s in steps if closeness(left_out[1], s["text"])]
+                if gone and len(gone) < len(steps):
+                    return self._save_plan(day, [s for s in steps if s not in gone], message, now)
+            elif NO.search(message) and len(message.split()) <= 6:
+                return Answer("Okay, I didn't add them.")
+            elif YES.match(message.strip()) and len(message.split()) <= 8:
+                return self._save_plan(day, steps, message, now)
+        if clocks(message) or len(message.split()) > 20 or not (plans.ALL_OF_IT.search(message) or plans.THIS.search(message)):
+            return None
+        for back, said in enumerate(reversed(self.history[-6:])):
+            if said["role"] != "assistant" or said.get("source") == "routine":
+                continue
+            steps = plans.steps(said["content"])
+            if len(steps) < 2 or not (back == 0 or plans.ALL_OF_IT.search(message)):
+                return None  # only the newest answer from the chat counts
+            place = len(self.history) - 1 - back
+            question = self.history[place - 1]["content"] if place else ""
+            day = find_day(message, now)[0] or find_day(question, now)[0] or now.date()
+            there = self._timed(day)
+            steps = [s for s in steps if not any(s["start"] == i["start"] and name_words(i["activity"]) <= name_words(s["text"]) for i in there)]
+            if not steps:
+                return Answer(f"All of that is already planned {say_day(day, now.date())}.")
+            self.plan = day, steps
+            timed, rest = [s for s in steps if s["start"]], [s for s in steps if not s["start"]]
+            text = f"For {say_day(day, now.date())} I'd add {join([self._say_step(s) for s in timed or rest])}"
+            text += f", and as tasks without a time: {join([s['text'] for s in rest])}" if timed and rest else ""
+            return Answer(text + ". Shall I save them? Say \"yes, and remind me\" if you also want reminders.")
+        return None
+
+    def _say_step(self, s: dict) -> str:
+        return slot({"event": True, "activity": s["text"], "start": s["start"], "end": s["end"]}) if s["start"] else s["text"]
+
+    def _save_plan(self, day: date, steps: list[dict], message: str, now: datetime) -> Answer:
+        remind = bool(re.search(r"\bremind", message, re.I))
+        with transaction(self.data.db):
+            for s in steps:
+                late = s["start"] and datetime.combine(day, time.fromisoformat(s["start"])) <= now
+                self.data.add_task(s["text"], day, s["start"], bool(remind and s["start"] and not late), s["end"])
+        return Answer(f"Saved {len(steps)} for {say_day(day, now.date())}: {join([self._say_step(s) for s in steps])}."
+                      + (" I'll remind you when each one with a time starts, as long as the assistant is open." if remind else ""), True)
+
+    def _timed(self, day: date) -> list[dict]:
+        """Everything with a time on one day: routine, calendar and tasks. The same thing saved twice is said once."""
+        rows = [i for i in self.data.agenda(day) if i["start"]]
+        rows += [{"event": t, "activity": t["text"], "start": t["time"], "end": t["end"]}
+                 for t in self.data.tasks() if t["time"] and t["day"] == day.isoformat()]
+        once = {}
+        for i in sorted(rows, key=lambda i: i["start"]):
+            once.setdefault((frozenset(name_words(i["activity"])), i["start"], i["end"]), i)
+        return list(once.values())
+
     def _obvious(self, message: str) -> str | None:
         """Messages whose form settles the action, so the model cannot get them wrong."""
         s = message.strip()
         if re.fullmatch(r"(help|(so )?what (all |else )?(can|do) (you|u) do( for me)?)[ ?.!]*", s, re.I):
             return "help"
+        if self.last_deleted and self.history and "removed" in self.history[-1]["content"] and re.fullmatch(
+                r"(?:(?:and|also|now) )?the other(?: one)?(?: too| also| as well)?[ .!]*", s, re.I):
+            return f"delete {self.last_deleted}"
         if DELETE.match(s) and (clocks(s) or _delete_subject(s)):
             return f"delete {s.replace('|', ' ')}"
         if re.fullmatch(r"(?:please )?(?:what'?s|what is|what do you have in|tell me|show(?: me)?|read(?: me)?|list|see) (?:about )?my "
@@ -338,7 +412,8 @@ class RoutineSkill:
             items[0]["start"], items[0]["end"] = likely(items[0]["activity"], message, items[0]["start"], items[0]["end"])
         current = self.data.items()
         for item in items:  # the same activity again is a correction, not a second entry
-            current = [c for c in current if c["activity"].lower() != item["activity"].lower()]
+            current = [c for c in current if c["activity"].lower() != item["activity"].lower()
+                       and not (c["start"] == item["start"] and name_words(c["activity"]) == name_words(item["activity"]))]
         return self._propose(current + items, "Here is what I understood: "
                              + join([describe(i, False) for i in items]) + ". Shall I save it?")
 
@@ -360,10 +435,8 @@ class RoutineSkill:
     def _do_schedule(self, parts, message, now):
         day = find_day(parts[0], now)[0] or find_day(message, now)[0] or now.date()
         agenda, tasks = self.data.agenda(day), self._tasks_on(day, now)
-        items, all_day = [i for i in agenda if i["start"]], [i["activity"] for i in agenda if not i["start"]]
-        timed = [t for t in tasks if t["time"] and t["day"] == day.isoformat()]
-        tasks = [t for t in tasks if t not in timed]
-        items = sorted(items + [{"event": t, "activity": t["text"], "start": t["time"], "end": None} for t in timed], key=lambda i: i["start"])
+        items, all_day = self._timed(day), [i["activity"] for i in agenda if not i["start"]]
+        tasks = [t for t in tasks if not (t["time"] and t["day"] == day.isoformat())]
         name = say_day(day, now.date())
         if not self._has_plan() and not tasks and not items:
             return Answer(NO_ROUTINE)
@@ -604,6 +677,12 @@ class RoutineSkill:
         everyday, named, left_out = days_said(message)
         on = (set("0123456") if everyday or not named else named) - left_out
         item = {"id": None, "activity": capital(name), "days": "".join(sorted(on)) or "0123456", "start": start, "end": end}
+        for old in self._table():  # "wake up" next to "wake me up" at the same time is one thing
+            if old["start"] == start and name_words(old["activity"]) == name_words(name):
+                new = {**old, "days": "".join(sorted({*old["days"], *item["days"]})), "end": end or old["end"]}
+                if new == old:
+                    return Answer(f"{describe(old)} is already in your routine.")
+                return self._propose([i for i in self._table() if i != old] + [new], f"I'll change that to {describe(new, False)}. Shall I save it?")
         return self._propose(self._table() + [item], f"I'll add {describe(item, False)}. Shall I save it?")
 
     def _do_change(self, parts, message, now):
@@ -639,12 +718,13 @@ class RoutineSkill:
         if re.search(r"\bin (half an?|an?|\d+) ?(min|hour|hr)", rest):
             day, clock = when(message, now)
         else:
-            found = self._new_span(rest, {"activity": old["text"], "start": old["time"], "end": None})
+            found = self._new_span(rest, {"activity": old["text"], "start": old["time"], "end": old["end"]})
             clock = time.fromisoformat(found[0]) if found else old["time"] and time.fromisoformat(old["time"])
             day = day or old["day"] and date.fromisoformat(old["day"]) or (now.date() if clock else None)
         if (day and day.isoformat(), clock and clock.strftime("%H:%M")) == (old["day"], old["time"]):
             return Answer(f"What should the new day or time be for {old['text']}?")
-        answer = self._once(old["text"], day, clock, "remind" if old["remind"] or (clock and not old["time"]) else "task", now)
+        end = old["end"] and clock and shift(old["end"], minutes(clock.strftime("%H:%M")) - minutes(old["time"]))
+        answer = self._once(old["text"], day, clock, "remind" if old["remind"] or (clock and not old["time"]) else "task", now, end or None)
         if answer.changed:
             self.data.delete_task(old["id"])
         return answer
@@ -807,6 +887,10 @@ class RoutineSkill:
                 start = datetime.combine(day, time.fromisoformat(i["start"]))
                 end = datetime.combine(day, time.fromisoformat(i["end"])) if i["end"] else start
                 yield start, end + timedelta(1) if end < start else end, i
+        for t in self.data.tasks():
+            if t["day"] and t["time"] and t["end"]:
+                start, end = (datetime.combine(date.fromisoformat(t["day"]), time.fromisoformat(t[k])) for k in ("time", "end"))
+                yield start, end + timedelta(1) if end < start else end, {"event": t, "activity": t["text"], "start": t["time"], "end": t["end"]}
         first, last = around - timedelta(2), around + timedelta(8)
         for e in self.data.events():
             start, end = datetime.fromisoformat(e["start"]), datetime.fromisoformat(e["end"])
@@ -838,7 +922,8 @@ class RoutineSkill:
 
     def _say_task(self, t: dict, now: datetime) -> str:
         day = f" {say_day(date.fromisoformat(t['day']), now.date())}" if t["day"] else ""
-        return t["text"] + (f" at {say_time(t['time'])}" if t["time"] else "") + day
+        clock = f" from {say_time(t['time'])} to {say_time(t['end'])}" if t.get("end") else f" at {say_time(t['time'])}" if t["time"] else ""
+        return t["text"] + clock + day
 
 
 def period(words: str, today: date) -> tuple[date, date, str] | None:

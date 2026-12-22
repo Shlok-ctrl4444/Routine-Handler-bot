@@ -36,6 +36,7 @@ Describe a usual day with times to set up your routine, then check the table and
 - "Remind me to call home at 7", "I need to buy milk tomorrow", "I finished my workout"
 - "Move lunch to 1:30", "Add piano every Monday at 5 pm", "How was my week?"
 - "Remember I don't take calls before 10"
+- "Give me a study plan for tomorrow", then "Add all of this to tomorrow". It lists the steps it found and waits for your yes.
 - Follow-ups: "Add it on Tuesday too", "Push it back an hour", "Same time as gym", "Skip it on Fridays", "Remove the other one"
 - "Remind me to take my vitamins every day at 9 pm", "Remind me about gym"
 

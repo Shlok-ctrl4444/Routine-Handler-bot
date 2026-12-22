@@ -1,6 +1,6 @@
 export type Item = { id: number | null; activity: string; days: string; start: string; end: string | null; remind: number };
 export type Settings = { name: string; morning: string; evening: string };
-export type Task = { id: number; text: string; day: string | null; time: string | null; remind: number };
+export type Task = { id: number; text: string; day: string | null; time: string | null; end: string | null; remind: number };
 
 export type CalendarEvent = { key: string; title: string; start: string; end: string; all_day: number };
 export type CalendarState = {

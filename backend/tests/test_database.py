@@ -36,7 +36,7 @@ OLD = """
 
 def everything(db) -> dict:
     """Every record, by the columns that version 0 had."""
-    columns = {"messages": "id, conversation, role, content, stopped, created", "facts": "id, text"}
+    columns = {"messages": "id, conversation, role, content, stopped, created", "facts": "id, text", "tasks": "id, text, day, time, remind, done"}
     return {t: sorted(map(repr, map(tuple, db.execute(f"SELECT {columns.get(t, '*')} FROM {t}")))) for t in database.TABLES}
 
 

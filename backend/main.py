@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.brain.cloud import Cloud, CloudError
 from backend.brain.model import ROOT, LocalModel, ModelError
-from backend.brain.prompt import build
+from backend.brain.prompt import Plain, build
 from backend.memory.database import transaction
 from backend.memory.store import Store
 from backend.skills.routine import reminders
@@ -106,11 +106,13 @@ class Chat:
             return
         if self.skill.noticed:
             await self.show_routine()
+        about_day = self.skill.about_day(history[-1]["content"], now)
         if self.cloud.on:
             self.source = "cloud"
             try:
                 shared = self.skill.background() if self.cloud.shares else ""
-                async for piece in self.cloud.reply(build(self.cloud.may_see(history), now, shared)):
+                day = about_day if self.cloud.shares else ""
+                async for piece in plainly(self.cloud.reply(build(self.cloud.may_see(history), now, shared, day))):
                     yield piece
                 return
             except CloudError:
@@ -118,7 +120,7 @@ class Chat:
             finally:
                 await self.show_routine()
         self.source = "local"
-        async for piece in self.model.reply(build(history, now, self.skill.background())):
+        async for piece in plainly(self.model.reply(build(history, now, self.skill.background(), about_day))):
             yield piece
 
     async def speak(self, sentences: asyncio.Queue):
@@ -265,6 +267,15 @@ class Chat:
         finally:
             self.pages.discard(self)
             await self.stop()
+
+
+async def plainly(pieces):
+    plain = Plain()
+    async for piece in pieces:
+        if text := plain.add(piece):
+            yield text
+    if text := plain.rest():
+        yield text
 
 
 async def check_reminders(skill: RoutineSkill, pages: set[Chat], now: datetime):
