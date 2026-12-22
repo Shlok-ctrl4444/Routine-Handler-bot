@@ -33,11 +33,7 @@ export type CloudChange = { type: 'cloud' } & (
   | { action: 'forget' }
 );
 
-export type Character = 'woman' | 'man';
-
 export type RoutineState = {
-  /** Who is on the page. It decides the 3D model, the colours and the voice. */
-  character: Character;
   cloud: CloudState;
   /** Whether it remembers things the user mentions in passing. */
   notices: boolean;

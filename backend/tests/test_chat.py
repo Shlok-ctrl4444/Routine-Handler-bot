@@ -40,7 +40,7 @@ def path(tmp_path): return tmp_path / "chat.db"
 class FakeVoice:
     """Speaks text as its own bytes, and hears bytes as text."""
     def load(self): pass
-    def speak(self, text, character="woman"):
+    def speak(self, text):
         if "3" in text: raise RuntimeError("no voice")
         return text.encode()
     def hear(self, sound): return sound.decode().strip()
@@ -165,24 +165,6 @@ def test_answers_are_spoken_and_spoken_questions_are_saved(path):
         assert until(ws, "history")["voice"] is False
 
 
-def test_the_character_decides_the_voice_and_is_remembered(path):
-    class Both(FakeVoice):
-        def speak(self, text, character): return character.encode()
-    with client(path, voice=Both()) as c, c.websocket_connect("/ws", headers=PAGE) as ws, c.websocket_connect("/ws", headers=PAGE) as other:
-        assert until(ws, "routine")["character"] == until(other, "routine")["character"] == "woman"
-        until(ws, "state", state="idle")
-        ws.send_json({"type": "text", "text": "hello"})
-        assert everything_until_idle(ws)[1] == [b"woman"]
-        ws.send_json({"type": "character", "name": "man"})
-        assert until(ws, "routine")["character"] == until(other, "routine", character="man")["character"] == "man"
-        ws.send_json({"type": "text", "text": "hello"})
-        assert everything_until_idle(ws)[1] == [b"man"]
-        ws.send_json({"type": "character", "name": "dragon"})
-        assert until(ws, "routine")["character"] == "man"
-    with client(path) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
-        assert until(ws, "routine")["character"] == "man"
-
-
 def test_silence_long_recordings_and_voice_off_are_explained(path):
     with client(path, voice=FakeVoice()) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
         until(ws, "state", state="idle")
@@ -199,7 +181,7 @@ def test_silence_long_recordings_and_voice_off_are_explained(path):
 
 def test_stopping_the_voice_does_not_save_the_answer_twice(path):
     class SlowVoice(FakeVoice):
-        def speak(self, text, character): time.sleep(0.5); return b"late"
+        def speak(self, text): time.sleep(0.5); return b"late"
     with client(path, voice=SlowVoice()) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
         until(ws, "state", state="idle")
         ws.send_json({"type": "text", "text": "hello"})

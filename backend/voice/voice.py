@@ -5,7 +5,7 @@ import threading
 SPEAKING_RATE = 24000  # samples per second sent to the page
 HEARING_RATE = 16000  # samples per second expected from the page
 MAX_SECONDS = 60
-VOICES = {"woman": "af_heart", "man": "am_michael"}  # Kokoro's voice for each character
+VOICE = "am_fenrir"  # one of Kokoro's voices; am_eric sounds younger still, am_michael older
 
 
 class Sentences:
@@ -57,11 +57,11 @@ class LocalVoice:
         path, arch = get_model_for_language("en")
         self.moonshine = Transcriber(model_path=path, model_arch=arch)
 
-    def speak(self, text: str, character: str = "woman") -> bytes:
+    def speak(self, text: str) -> bytes:
         """Returns 16-bit mono sound at SPEAKING_RATE."""
         import numpy as np
         with self.speaking:
-            audio, _ = self.kokoro.create(text, voice=VOICES[character])
+            audio, _ = self.kokoro.create(text, voice=VOICE)
         return (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
 
     def hear(self, sound: bytes) -> str:

@@ -28,9 +28,9 @@ Then double-click `Start-Assistant.cmd`. The first start also builds the page, w
 
 It needs two more steps: `.venv\Scripts\pip install -r backend\requirements-voice.txt`, and `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [kokoro-onnx releases](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) in `models/`. The speech recognition model downloads itself on the first start.
 
-### Blue mode and pink mode
+### The character
 
-The button on the character switches between a man on blue with a male voice and a woman on pink with a female voice. The choice is remembered. Their 3D models have realistic faces, so they are not in this repository: put your own `woman.glb` and `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. They need the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when they are missing.
+The character is a man on a dark blue background, with the voice set by `VOICE` in `backend/voice/voice.py`. His 3D model has a realistic face, so it is not in this repository: put your own `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. It needs the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when it is missing.
 
 ## What you can say
 
