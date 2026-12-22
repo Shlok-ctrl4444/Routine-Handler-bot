@@ -1,0 +1,52 @@
+{
+  "model": "Qwen3.5-4B-Q4_K_M.gguf",
+  "device": "gpu",
+  "load_s": 13.2,
+  "free_ram_before_gb": 5.09,
+  "free_ram_during_gb": 2.05,
+  "server_private_gb": 4.27,
+  "server_working_set_gb": 4.01,
+  "runs": [
+    {
+      "prompt": "What should I do after lunch today?",
+      "first_token_s": 10.158067899988964,
+      "first_sentence_s": 13.708715099986875,
+      "tokens": 60,
+      "tokens_per_s": 8.198534602262683,
+      "prompt_tokens": 141,
+      "prompt_tokens_per_s": 13.951512655654602,
+      "text": "After lunch at 13:00, you're all set for some serious **project work**! 🚀\n\nJust remember to keep your **lab report** and that **bank call** in your head so they don't slip away. You got this! 💪☕️"
+    },
+    {
+      "prompt": "I woke up at nine. Rearrange my morning so I still get a workout in.",
+      "first_token_s": 1.1519551999808755,
+      "first_sentence_s": 1.9111987999931443,
+      "tokens": 160,
+      "tokens_per_s": 10.64714413460883,
+      "prompt_tokens": 30,
+      "prompt_tokens_per_s": 26.257217452647296,
+      "text": "Whoa, that's a late start! 🌞 Let's shift everything to make room for that gym session. Since you want to work out, let's do it **before** your morning study block so you're fresh.\n\nHere's your new Tuesday morning:\n\n*   **09:00** – Wake up & Quick Stretch (get moving!)\n*   **09:30** – **Gym** 🏋️‍♀️ (Workout first!)\n*   **11:30** – Study Block (give yourself a longer break between gym and studying)\n*   **14:00** – Lunch 🍱\n*   **15:00** – Project Work (shifted up by"
+    },
+    {
+      "prompt": "Give me a short motivational good-morning message and list my open tasks.",
+      "first_token_s": 0.38308789997245185,
+      "first_sentence_s": 0.5760155999741983,
+      "tokens": 81,
+      "tokens_per_s": 9.577100386807114,
+      "prompt_tokens": 27,
+      "prompt_tokens_per_s": 78.50731426477901,
+      "text": "Good morning! ☀️ Tuesday is here to crush some goals. You've got this!\n\n**Your Open Tasks:**\n*   📝 Finish the lab report\n*   📞 Call the bank\n*   🛒 Buy groceries\n\nLet's get that gym session done strong at 7:30 and then dive into that study block! 💪📚"
+    },
+    {
+      "prompt": "Plan my evening so that I finish the lab report and still sleep on time.",
+      "first_token_s": 0.41484710000804625,
+      "first_sentence_s": 0.6195964000071399,
+      "tokens": 160,
+      "tokens_per_s": 10.70014911566296,
+      "prompt_tokens": 28,
+      "prompt_tokens_per_s": 70.57002941258011,
+      "text": "Hey there! Since it's Tuesday and you have a gym session and study block earlier, let's keep your evening chill but focused.\n\nHere's a quick plan for you:\n\n*   **20:00 Dinner** – Grab something light so you don't feel too heavy later.\n*   **20:30 Quick Call** – Hit that bank call first thing while your energy is still up.\n*   **21:00 Wind Down** – Switch to relaxing mode. No screens if possible.\n*   **21:30 Lab Report** – This is your last task! Give it 20-25 minutes. Just finish what you need.\n*   **21:55 Sleep** – Hit the sack at"
+    }
+  ],
+  "mean_tokens_per_s": 9.78
+}

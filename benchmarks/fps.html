@@ -1,0 +1,36 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Avatar frame rate</title>
+<style>html,body{margin:0;height:100%;background:#0b151d}iframe{border:0;width:100%;height:100%}</style>
+<iframe id="f" src="/avatar/index.html" allow="autoplay"></iframe>
+<script type="module">
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), f = document.getElementById('f');
+const log = (m) => fetch('/log', { method: 'POST', body: m });
+addEventListener('error', (e) => log('error ' + e.message)); addEventListener('unhandledrejection', (e) => log('rejected ' + e.reason));
+async function measure(name, seconds) {
+  log(name + ' ' + document.visibilityState);
+  const gaps = []; let last = performance.now(); const end = last + seconds * 1000;
+  await new Promise((done) => { const tick = (now) => { gaps.push(now - last); last = now; now < end ? f.contentWindow.requestAnimationFrame(tick) : done(); }; f.contentWindow.requestAnimationFrame(tick); });
+  gaps.shift(); gaps.sort((a, b) => a - b);
+  return { name, fps: +(1000 * gaps.length / gaps.reduce((a, b) => a + b, 0)).toFixed(1), slowest_5pct_fps: +(1000 / gaps[Math.floor(gaps.length * 0.95)]).toFixed(1), frames: gaps.length, visible: document.visibilityState };
+}
+const cap = new URLSearchParams(location.search).get('cap') || '60';
+while (!f.contentWindow.__test?.avatar) await wait(200);
+// '30' draws every second frame; 'paused' stops drawing while the page stays open.
+const w = f.contentWindow, native = w.requestAnimationFrame.bind(w);
+if (cap === '30') w.requestAnimationFrame = (cb) => native(() => native(cb));
+if (cap === 'paused') w.requestAnimationFrame = () => 0;
+await wait(3000);
+const gl = f.contentDocument.querySelector('canvas').getContext('webgl2'), ext = gl.getExtension('WEBGL_debug_renderer_info');
+const out = { gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL), canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight], pixel_ratio: devicePixelRatio, frame_cap: cap, runs: [] };
+const speak = () => f.contentDocument.getElementById('play').click();
+if (cap === 'paused') { await fetch('/llm/start', { method: 'POST' }); await wait(40000); }
+else {
+  out.runs.push(await measure('idle', 6));
+  speak(); out.runs.push(await measure('speaking', 5));
+  if (f.contentWindow.__test.audio && !f.contentWindow.__test.audio.paused) speak();
+  await fetch('/llm/start', { method: 'POST' });
+  out.runs.push(await measure('idle while the model answers', 25));
+  speak(); out.runs.push(await measure('speaking while the model answers', 5));
+}
+await fetch('/done', { method: 'POST', body: JSON.stringify(out) });
+document.title = 'Finished';
+</script>

@@ -1,0 +1,51 @@
+{
+  "gpu": "ANGLE (Intel, Intel(R) Graphics (0x00007DD1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "canvas": [
+    1901,
+    1090
+  ],
+  "pixel_ratio": 1.25,
+  "frame_cap": "30",
+  "runs": [
+    {
+      "name": "idle",
+      "fps": 30,
+      "slowest_5pct_fps": 29.4,
+      "frames": 187,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking",
+      "fps": 30,
+      "slowest_5pct_fps": 29.9,
+      "frames": 157,
+      "visible": "visible"
+    },
+    {
+      "name": "idle while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.8,
+      "frames": 1057,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.8,
+      "frames": 157,
+      "visible": "visible"
+    }
+  ],
+  "model": "Qwen3.5-4B-Q4_K_M.gguf",
+  "model_device": "cpu",
+  "free_ram_before_gb": 7.08,
+  "free_ram_with_everything_open_gb": 2.28,
+  "model_tokens_per_s_with_browser": [
+    7.96,
+    8.06,
+    8.09,
+    8.14,
+    8.22,
+    8.19
+  ]
+}

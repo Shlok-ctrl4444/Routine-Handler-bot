@@ -1,0 +1,52 @@
+{
+  "model": "Qwen3.5-4B-Q4_K_M.gguf",
+  "device": "cpu",
+  "load_s": 5.6,
+  "free_ram_before_gb": 6.23,
+  "free_ram_during_gb": 1.68,
+  "server_private_gb": 2.22,
+  "server_working_set_gb": 4.43,
+  "runs": [
+    {
+      "prompt": "What should I do after lunch today?",
+      "first_token_s": 1.1431045999925118,
+      "first_sentence_s": 1.2381688999885228,
+      "tokens": 84,
+      "tokens_per_s": 12.149510411325334,
+      "prompt_tokens": 141,
+      "prompt_tokens_per_s": 123.64581524684439,
+      "text": "Hey! Since it's Tuesday and you just finished lunch at 13:00, it's time to **start your project work at 14:00**. That's your main focus for the afternoon! 🚀\n\nDon't forget to check off those open tasks while you're at it: **finish the lab report** and **call the bank**. You've got this! 💪"
+    },
+    {
+      "prompt": "I woke up at nine. Rearrange my morning so I still get a workout in.",
+      "first_token_s": 0.42090440000174567,
+      "first_sentence_s": 1.110502900002757,
+      "tokens": 154,
+      "tokens_per_s": 12.246650421044643,
+      "prompt_tokens": 30,
+      "prompt_tokens_per_s": 71.76518431691505,
+      "text": "No worries, we can shift things up! Here's your new Tuesday morning:\n\n*   **09:00** Wake up & quick stretch (since you're late!).\n*   **09:30** Gym session (moved from 07:30).\n*   **11:00** Study block (moved from 09:00).\n*   **12:00** Lunch & break (moved from 13:00).\n*   **13:00** Project work (moved from 14:00).\n\nThe rest of your evening stays exactly the same so you don't miss the walk or dinner! Ready to crush it? 💪"
+    },
+    {
+      "prompt": "Give me a short motivational good-morning message and list my open tasks.",
+      "first_token_s": 0.3482988999749068,
+      "first_sentence_s": 0.4297190999786835,
+      "tokens": 62,
+      "tokens_per_s": 12.073914525394214,
+      "prompt_tokens": 27,
+      "prompt_tokens_per_s": 83.59417812990536,
+      "text": "Hey! Tuesday is a great day to crush your goals. 🌞 You've got this!\n\n**Your Open Tasks:**\n✅ Finish the lab report\n✅ Call the bank\n✅ Buy groceries\n\nGo rock that 07:00 wake-up and get those tasks done! 💪"
+    },
+    {
+      "prompt": "Plan my evening so that I finish the lab report and still sleep on time.",
+      "first_token_s": 0.3868520999967586,
+      "first_sentence_s": 0.9777323000016622,
+      "tokens": 160,
+      "tokens_per_s": 10.19342243453034,
+      "prompt_tokens": 28,
+      "prompt_tokens_per_s": 72.87169116977282,
+      "text": "Alright, let's tackle that evening! 🌙\n\nSince you're **dinner at 20:00**, let's say it takes about 45 mins. That leaves us with **20:45 to 22:30** (the wind-down time) for your open tasks.\n\nHere's the quick plan:\n\n1.  **20:45 - 21:15: Finish the Lab Report.** (Get it done before dinner or right after? Let's do it **after** dinner so you can eat without stress. If it's tight, we can do it before!)\n2.  **21:15 - 21:30: Quick call to the bank.**\n3. "
+    }
+  ],
+  "mean_tokens_per_s": 11.67
+}

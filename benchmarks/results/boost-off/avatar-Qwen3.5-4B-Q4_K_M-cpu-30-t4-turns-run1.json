@@ -1,0 +1,79 @@
+{
+  "gpu": "ANGLE (Intel, Intel(R) Graphics (0x00007DD1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "canvas": [
+    1901,
+    1090
+  ],
+  "pixel_ratio": 1.25,
+  "frame_cap": "30",
+  "runs": [
+    {
+      "name": "idle",
+      "fps": 30,
+      "slowest_5pct_fps": 29.5,
+      "frames": 192,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking",
+      "fps": 30,
+      "slowest_5pct_fps": 29.9,
+      "frames": 163,
+      "visible": "visible"
+    },
+    {
+      "name": "idle while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.7,
+      "frames": 1062,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.6,
+      "frames": 162,
+      "visible": "visible"
+    }
+  ],
+  "model": "Qwen3.5-4B-Q4_K_M.gguf",
+  "model_device": "cpu",
+  "spoken_turns": [
+    {
+      "heard": "What should I do after lunch today?",
+      "first_sentence": "After lunch at 13:00, it's time to dive into **project work**!",
+      "recognise_s": 0.81,
+      "model_s": 3.37,
+      "voice_s": 5.92,
+      "first_sound_s": 10.11
+    },
+    {
+      "heard": "I woke up at nine. rearrange my morning so I still get a workout in",
+      "first_sentence": "Hey there!",
+      "recognise_s": 1.34,
+      "model_s": 1.39,
+      "voice_s": 1.06,
+      "first_sound_s": 3.79
+    },
+    {
+      "heard": "Give me a short motivational good morning message. And list my open tasks.",
+      "first_sentence": "Good morning!",
+      "recognise_s": 1.35,
+      "model_s": 1.37,
+      "voice_s": 1.15,
+      "first_sound_s": 3.86
+    },
+    {
+      "heard": "Plan my evening so that I finish the lab report. And still sleep on time.",
+      "first_sentence": "Hey!",
+      "recognise_s": 1.34,
+      "model_s": 1.24,
+      "voice_s": 0.91,
+      "first_sound_s": 3.48
+    }
+  ],
+  "threads": 4,
+  "free_ram_before_gb": 6.61,
+  "free_ram_with_everything_open_gb": 1.56,
+  "model_tokens_per_s_with_browser": []
+}

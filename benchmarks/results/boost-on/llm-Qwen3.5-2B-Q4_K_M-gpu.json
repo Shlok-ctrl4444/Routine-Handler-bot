@@ -1,0 +1,52 @@
+{
+  "model": "Qwen3.5-2B-Q4_K_M.gguf",
+  "device": "gpu",
+  "load_s": 10.5,
+  "free_ram_before_gb": 5.68,
+  "free_ram_during_gb": 4.12,
+  "server_private_gb": 2.34,
+  "server_working_set_gb": 2.14,
+  "runs": [
+    {
+      "prompt": "What should I do after lunch today?",
+      "first_token_s": 6.405285099986941,
+      "first_sentence_s": 9.104970299988054,
+      "tokens": 28,
+      "tokens_per_s": 7.817555624079809,
+      "prompt_tokens": 141,
+      "prompt_tokens_per_s": 22.075514856586654,
+      "text": "You should call the bank and buy groceries right now! After that, you're all set for the project work at 2 PM."
+    },
+    {
+      "prompt": "I woke up at nine. Rearrange my morning so I still get a workout in.",
+      "first_token_s": 0.20022560001234524,
+      "first_sentence_s": 0.29137099999934435,
+      "tokens": 103,
+      "tokens_per_s": 22.878429409278954,
+      "prompt_tokens": 30,
+      "prompt_tokens_per_s": 163.9935714519991,
+      "text": "Good morning! Since I woke up at 9, let's shift your morning like this: 07:00 wake up, 07:30 gym, 08:30 study block, 13:00 lunch, 14:00 project work, 18:00 walk, 20:00 dinner, 22:30 wind down, and 23:00 sleep. That's a perfect workout!"
+    },
+    {
+      "prompt": "Give me a short motivational good-morning message and list my open tasks.",
+      "first_token_s": 0.21432339999591932,
+      "first_sentence_s": 0.8887466000160202,
+      "tokens": 53,
+      "tokens_per_s": 21.867363506650413,
+      "prompt_tokens": 27,
+      "prompt_tokens_per_s": 141.12481706042232,
+      "text": "Woke up Tuesday with a fresh mind, ready to crush your goals! Here are your top priorities: finish that lab report, call the bank, and grab some groceries! Get ready to unlock the day, and let's make it count! 💪✨"
+    },
+    {
+      "prompt": "Plan my evening so that I finish the lab report and still sleep on time.",
+      "first_token_s": 0.1914995999832172,
+      "first_sentence_s": 1.1014830000058282,
+      "tokens": 77,
+      "tokens_per_s": 22.95078204789828,
+      "prompt_tokens": 28,
+      "prompt_tokens_per_s": 160.09514225596928,
+      "text": "Alright buddy, let's stack your evening tasks on top of your existing routine so you hit both your goals!\n\nFirst, finish the lab report right after dinner at 20:00. Then, call the bank around 21:30 to get the deposit. Finally, wind down and sleep at 23:00. You'll make it!"
+    }
+  ],
+  "mean_tokens_per_s": 18.88
+}

@@ -1,0 +1,81 @@
+{
+  "gpu": "ANGLE (Intel, Intel(R) Graphics (0x00007DD1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "canvas": [
+    1901,
+    1090
+  ],
+  "pixel_ratio": 1.25,
+  "frame_cap": "30",
+  "runs": [
+    {
+      "name": "idle",
+      "fps": 30,
+      "slowest_5pct_fps": 29.8,
+      "frames": 191,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking",
+      "fps": 30,
+      "slowest_5pct_fps": 29.7,
+      "frames": 162,
+      "visible": "visible"
+    },
+    {
+      "name": "idle while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.8,
+      "frames": 761,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.8,
+      "frames": 161,
+      "visible": "visible"
+    }
+  ],
+  "model": "Qwen3.5-2B-Q4_K_M.gguf",
+  "model_device": "cpu",
+  "spoken_turns": [
+    {
+      "heard": "What should I do after lunch today?",
+      "first_sentence": "After lunch at 13:00, you should head straight to your project work at 14:00.",
+      "recognise_s": 0.77,
+      "model_s": 2.07,
+      "voice_s": 5.46,
+      "first_sound_s": 8.3
+    },
+    {
+      "heard": "I woke up at nine. rearrange my morning so I still get a workout in",
+      "first_sentence": "Wake up at 7, hit the gym at 7:30, and then you're all set!",
+      "recognise_s": 1.4,
+      "model_s": 2.08,
+      "voice_s": 3.15,
+      "first_sound_s": 6.63
+    },
+    {
+      "heard": "Give me a short motivational good morning message. and list my open tasks.",
+      "first_sentence": "\"Good morning!",
+      "recognise_s": 1.46,
+      "model_s": 0.66,
+      "voice_s": 1.12,
+      "first_sound_s": 3.23
+    },
+    {
+      "heard": "Plan my evening so that I finish the lab report. And still sleep on time.",
+      "first_sentence": "Okay, we need to finish that lab report and still hit sleep at 23:00.",
+      "recognise_s": 1.42,
+      "model_s": 1.89,
+      "voice_s": 4.29,
+      "first_sound_s": 7.6
+    }
+  ],
+  "threads": 4,
+  "free_ram_before_gb": 6.92,
+  "free_ram_with_everything_open_gb": 3.86,
+  "model_tokens_per_s_with_browser": [
+    13.67
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "tts": [
+    {
+      "model": "kokoro-v1.0.int8.onnx",
+      "load_s": 0.99,
+      "memory_gb": 0.39,
+      "runs": [
+        {
+          "text": "You have project work at two.",
+          "synth_s": 0.29,
+          "audio_s": 1.76,
+          "x_realtime": 6.09
+        },
+        {
+          "text": "Good morning! Your first study block starts at nine, so there is time for a short workout.",
+          "synth_s": 0.87,
+          "audio_s": 5.25,
+          "x_realtime": 6.06
+        },
+        {
+          "text": "If you finish the lab report by nine thirty, you can still wind down at ten thirty and be asleep by eleven.",
+          "synth_s": 1.26,
+          "audio_s": 6.64,
+          "x_realtime": 5.27
+        }
+      ]
+    },
+    {
+      "model": "kokoro-v1.0.onnx",
+      "load_s": 0.83,
+      "memory_gb": 0.57,
+      "runs": [
+        {
+          "text": "You have project work at two.",
+          "synth_s": 0.33,
+          "audio_s": 1.76,
+          "x_realtime": 5.32
+        },
+        {
+          "text": "Good morning! Your first study block starts at nine, so there is time for a short workout.",
+          "synth_s": 1.0,
+          "audio_s": 5.25,
+          "x_realtime": 5.26
+        },
+        {
+          "text": "If you finish the lab report by nine thirty, you can still wind down at ten thirty and be asleep by eleven.",
+          "synth_s": 1.32,
+          "audio_s": 6.6,
+          "x_realtime": 5.02
+        }
+      ]
+    }
+  ],
+  "stt": {
+    "model": "5",
+    "load_s": 0.86,
+    "memory_gb": 0.49,
+    "runs": [
+      {
+        "spoken": "You have project work at two.",
+        "heard": "You have project work at two.",
+        "audio_s": 1.76,
+        "transcribe_s": 0.21
+      },
+      {
+        "spoken": "Good morning! Your first study block starts at nine, so there is time for a short workout.",
+        "heard": "Good morning, your first study block starts at 9, so there is time for a short workout.",
+        "audio_s": 5.25,
+        "transcribe_s": 0.46
+      },
+      {
+        "spoken": "If you finish the lab report by nine thirty, you can still wind down at ten thirty and be asleep by eleven.",
+        "heard": "If you finish the lab report by 9.30, You can still wind down at 10.30 and be asleep by 11.",
+        "audio_s": 6.6,
+        "transcribe_s": 0.75
+      }
+    ],
+    "note": "input was synthetic speech from Kokoro, not a person at a microphone"
+  }
+}

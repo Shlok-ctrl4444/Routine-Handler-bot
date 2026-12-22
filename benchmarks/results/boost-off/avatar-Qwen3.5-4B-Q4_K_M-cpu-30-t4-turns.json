@@ -1,0 +1,81 @@
+{
+  "gpu": "ANGLE (Intel, Intel(R) Graphics (0x00007DD1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "canvas": [
+    1901,
+    1090
+  ],
+  "pixel_ratio": 1.25,
+  "frame_cap": "30",
+  "runs": [
+    {
+      "name": "idle",
+      "fps": 30,
+      "slowest_5pct_fps": 29.5,
+      "frames": 193,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking",
+      "fps": 30,
+      "slowest_5pct_fps": 29.5,
+      "frames": 164,
+      "visible": "visible"
+    },
+    {
+      "name": "idle while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.9,
+      "frames": 764,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.4,
+      "frames": 164,
+      "visible": "visible"
+    }
+  ],
+  "model": "Qwen3.5-4B-Q4_K_M.gguf",
+  "model_device": "cpu",
+  "spoken_turns": [
+    {
+      "heard": "What should I do after lunch today?",
+      "first_sentence": "Hey there!",
+      "recognise_s": 0.78,
+      "model_s": 0.72,
+      "voice_s": 1.39,
+      "first_sound_s": 2.89
+    },
+    {
+      "heard": "I woke up at nine. Rearrange my morning so I still get a workout in.",
+      "first_sentence": "Whoa, hey!",
+      "recognise_s": 1.43,
+      "model_s": 1.84,
+      "voice_s": 1.1,
+      "first_sound_s": 4.37
+    },
+    {
+      "heard": "Give me a short motivational good morning message. and list my open tasks.",
+      "first_sentence": "Good morning!",
+      "recognise_s": 1.37,
+      "model_s": 1.48,
+      "voice_s": 1.19,
+      "first_sound_s": 4.04
+    },
+    {
+      "heard": "Plan my evening so that I finish the lab report. and still sleep on time.",
+      "first_sentence": "Hey there!",
+      "recognise_s": 1.36,
+      "model_s": 1.37,
+      "voice_s": 1.06,
+      "first_sound_s": 3.79
+    }
+  ],
+  "threads": 4,
+  "free_ram_before_gb": 6.99,
+  "free_ram_with_everything_open_gb": 1.57,
+  "model_tokens_per_s_with_browser": [
+    6.26
+  ]
+}

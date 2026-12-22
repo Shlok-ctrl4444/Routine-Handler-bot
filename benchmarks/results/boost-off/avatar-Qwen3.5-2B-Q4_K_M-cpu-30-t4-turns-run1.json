@@ -1,0 +1,79 @@
+{
+  "gpu": "ANGLE (Intel, Intel(R) Graphics (0x00007DD1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "canvas": [
+    1901,
+    1090
+  ],
+  "pixel_ratio": 1.25,
+  "frame_cap": "30",
+  "runs": [
+    {
+      "name": "idle",
+      "fps": 30,
+      "slowest_5pct_fps": 29.9,
+      "frames": 192,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking",
+      "fps": 30,
+      "slowest_5pct_fps": 29.9,
+      "frames": 162,
+      "visible": "visible"
+    },
+    {
+      "name": "idle while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.8,
+      "frames": 1062,
+      "visible": "visible"
+    },
+    {
+      "name": "speaking while the model answers",
+      "fps": 30,
+      "slowest_5pct_fps": 29.4,
+      "frames": 161,
+      "visible": "visible"
+    }
+  ],
+  "model": "Qwen3.5-2B-Q4_K_M.gguf",
+  "model_device": "cpu",
+  "spoken_turns": [
+    {
+      "heard": "What should I do after lunch today?",
+      "first_sentence": "After lunch, you should tackle your project work at 14:00.",
+      "recognise_s": 0.73,
+      "model_s": 1.34,
+      "voice_s": 3.76,
+      "first_sound_s": 5.82
+    },
+    {
+      "heard": "I woke up at nine. rearrange my morning so I still get a workout in",
+      "first_sentence": "Good news, you have time!",
+      "recognise_s": 1.35,
+      "model_s": 0.89,
+      "voice_s": 1.43,
+      "first_sound_s": 3.66
+    },
+    {
+      "heard": "Give me a short motivational good morning message. And list my open tasks.",
+      "first_sentence": "Wake up strong, buddy!",
+      "recognise_s": 1.32,
+      "model_s": 0.83,
+      "voice_s": 1.32,
+      "first_sound_s": 3.47
+    },
+    {
+      "heard": "Plan my evening so that I finish the lab report. and still sleep on time.",
+      "first_sentence": "Great plan!",
+      "recognise_s": 1.32,
+      "model_s": 0.59,
+      "voice_s": 1.17,
+      "first_sound_s": 3.08
+    }
+  ],
+  "threads": 4,
+  "free_ram_before_gb": 7.06,
+  "free_ram_with_everything_open_gb": 3.93,
+  "model_tokens_per_s_with_browser": []
+}

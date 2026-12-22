@@ -1,0 +1,26 @@
+[
+  {
+    "threads": 4,
+    "tokens_per_s": 11.6,
+    "cores_busy": 4.0,
+    "free_ram_gb": 3.4
+  },
+  {
+    "threads": 6,
+    "tokens_per_s": 12.19,
+    "cores_busy": 5.9,
+    "free_ram_gb": 3.3
+  },
+  {
+    "threads": 8,
+    "tokens_per_s": 12.68,
+    "cores_busy": 7.9,
+    "free_ram_gb": 3.17
+  },
+  {
+    "threads": 14,
+    "tokens_per_s": 12.1,
+    "cores_busy": 11.4,
+    "free_ram_gb": 3.14
+  }
+]

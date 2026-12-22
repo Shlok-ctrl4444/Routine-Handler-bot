@@ -1,0 +1,52 @@
+{
+  "model": "Qwen3.5-2B-Q4_K_M.gguf",
+  "device": "cpu",
+  "load_s": 2.1,
+  "free_ram_before_gb": 6.31,
+  "free_ram_during_gb": 4.14,
+  "server_private_gb": 1.01,
+  "server_working_set_gb": 1.94,
+  "runs": [
+    {
+      "prompt": "What should I do after lunch today?",
+      "first_token_s": 0.6982378000102472,
+      "first_sentence_s": 0.9163731000153348,
+      "tokens": 28,
+      "tokens_per_s": 18.266483641010826,
+      "prompt_tokens": 141,
+      "prompt_tokens_per_s": 202.86076845385566,
+      "text": "You have two options! You can either do your **project work** or walk outside. Which one would you like to start first?"
+    },
+    {
+      "prompt": "I woke up at nine. Rearrange my morning so I still get a workout in.",
+      "first_token_s": 0.20103749999543652,
+      "first_sentence_s": 1.728646800009301,
+      "tokens": 45,
+      "tokens_per_s": 20.460567371533212,
+      "prompt_tokens": 30,
+      "prompt_tokens_per_s": 165.6415296443124,
+      "text": "Wake up at 7:30 AM, hit the gym at 8:30, and then study from 9:30 AM on. That way, you still get the workout in the morning!"
+    },
+    {
+      "prompt": "Give me a short motivational good-morning message and list my open tasks.",
+      "first_token_s": 0.20338409999385476,
+      "first_sentence_s": 0.32713709998643026,
+      "tokens": 75,
+      "tokens_per_s": 18.78781523859383,
+      "prompt_tokens": 27,
+      "prompt_tokens_per_s": 143.9347495801903,
+      "text": "Good morning! 🌞 You've got everything on your mind, but remember: one task at a time. Let's tackle your **open tasks** first before diving into the study block! \n\nYour **open tasks** are:\n- Finish the lab report\n- Call the bank\n- Buy groceries\n\nGet those started! You've got this! 💪"
+    },
+    {
+      "prompt": "Plan my evening so that I finish the lab report and still sleep on time.",
+      "first_token_s": 0.14895269999396987,
+      "first_sentence_s": 0.19184149999637157,
+      "tokens": 115,
+      "tokens_per_s": 22.22643354647313,
+      "prompt_tokens": 28,
+      "prompt_tokens_per_s": 191.16542636717418,
+      "text": "Hey! Great plan. Since you're tired after a long day, let's squeeze those two tasks into your wind-down time so you hit that 23:00 sleep timer.\n\nGrab a coffee first, then tackle the **lab report** for about 30 minutes. After that, **call the bank** to settle the account. Once the bank call is done, you'll be ready for a quick **grocery run**.\n\nSo the flow is: Lab Report → Bank Call → Groceries → Wind Down → Sleep! Ready to go?"
+    }
+  ],
+  "mean_tokens_per_s": 19.94
+}
