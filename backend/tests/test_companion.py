@@ -163,3 +163,10 @@ def test_an_unexpected_error_does_not_leave_the_page_waiting(app, monkeypatch):
     app.send_json({"type": "text", "text": "hello"})
     assert "went wrong" in until(app, "error")["text"]
     until(app, "state", state="idle")
+
+
+def test_calling_it_by_name_changes_nothing_else():
+    from backend.skills.routine.skill import CALLED
+    for said, meant in {"Hey Kronos, what's next?": "what's next?", "Chronos delete gym": "delete gym", "what's next, Kronos?": "what's next?",
+                        "yes Kronos": "yes", "Kronos?": "Kronos?", "what is Kronos about": "what is Kronos about", "hey, add gym at 6": "hey, add gym at 6"}.items():
+        assert CALLED.sub("", said) == meant

@@ -5,7 +5,7 @@ const supported = 'Notification' in window;
 /** Shows a Windows notification when the page is not in front. */
 export function popUp(text: string) {
   if (!supported || Notification.permission !== 'granted' || (document.visibilityState === 'visible' && document.hasFocus())) return;
-  const note = new Notification('Routine assistant', { body: text });
+  const note = new Notification('Kronos', { body: text });
   note.onclick = () => {
     window.focus();
     note.close();

@@ -27,7 +27,7 @@ class CloudError(Exception):
 
 class PasswordStore:
     """Windows Credential Manager, or the same thing on another system."""
-    SERVICE = "Routine assistant"
+    SERVICE = "Routine assistant"  # the name from before Kronos; changing it would lose the saved key
 
     def get(self) -> str:
         import keyring

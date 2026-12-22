@@ -38,7 +38,7 @@ export function Avatar({ state, player }: Props) {
   }, [scene, player]);
 
   return (
-    <div className="avatar" ref={host} role="img" aria-label="The assistant's 3D character">
+    <div className="avatar" ref={host} role="img" aria-label="Kronos, the 3D character">
       {!scene && <p>{failed ? 'The character could not load. The chat still works.' : 'Loading the character...'}</p>}
     </div>
   );

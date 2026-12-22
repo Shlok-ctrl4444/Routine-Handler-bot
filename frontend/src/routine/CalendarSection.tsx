@@ -14,7 +14,7 @@ export function CalendarSection({ calendar, change }: Props) {
     return (
       <section>
         <h2>Google Calendar</h2>
-        <p className="hint">Connect it to hear your events with your routine. The assistant reads your calendar and never changes it.</p>
+        <p className="hint">Connect it to hear your events with your routine. Kronos reads your calendar and never changes it.</p>
         <ol className="hint">
           <li>
             On a computer, open{' '}

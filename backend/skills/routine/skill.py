@@ -19,6 +19,8 @@ IT = re.compile(r"(it|that|this|one|them|those|event|an event|a reminder|a task|
 QUESTION_OR_ORDER = re.compile(r"(what|whats|when|which|who|how|why|where|am i|do i|did|is|are|can|could|add|put|create|move|change|delete|remove|"
                                r"remember|remind me (to|about)|show|tell|list|call me|my name|i (finished|did|have done))\b", re.I)
 AGREED = re.compile(r"(?:yes|yeah|yep|yup|sure|ok|okay|correct|perfect)\b[\s,.!]*(?:and |please |now )*(.+)", re.I | re.S)
+# "Hey Kronos, what's next?" is about what's next. Speech recognition may also spell the name with Ch or C.
+CALLED = re.compile(r"^\s*(?:(?:hey|hi|hello|ok|okay)[ ,]+)?(?:kronos|chronos|cronos)\b[\s,.!:-]*(?=\w)|(?<=\w)[\s,]+(?:kronos|chronos|cronos)(?=[\s.!?]*$)", re.I)
 ORDER = re.compile(r"(?:(?:can|could|will|would) you |please |now |ok(?:ay)? )*(?:add|put|save|include)\b", re.I)
 DELETE = re.compile(r"(?:(?:no|please|i said|i meant|i told you to|can you|could you|now|and|just|why\b.{0,80}?)[\s,.!?]*)*"
                     r"(?:delete|remove|cancel|get rid of)\b", re.I | re.S)
@@ -105,7 +107,7 @@ class RoutineSkill:
         self.history = history if history is not None else [{"role": "assistant", "content": previous}] if previous else []
         self.noticed = False
         try:
-            return await self._answer(message, previous, now)
+            return await self._answer(CALLED.sub("", message), previous, now)
         except ValueError:
             return Answer("I didn't catch what to save. Could you say it another way?")
 
@@ -185,7 +187,7 @@ class RoutineSkill:
                     self.data.delete_task(t["id"])  # the same thing, now with a time
             self.last_task = self.data.add_task(text, day, task["time"], action != "task", end)
         if action != "task":
-            return Answer(f"Saved: {self._say_task(task, now)}. I'll remind you as long as the assistant is open.", True)
+            return Answer(f"Saved: {self._say_task(task, now)}. I'll remind you as long as Kronos is open.", True)
         return Answer(f"Added to your tasks: {self._say_task(task, now)}.", True)
 
     async def _answer(self, message: str, previous: str, now: datetime) -> Answer | None:
@@ -296,7 +298,7 @@ class RoutineSkill:
                 late = s["start"] and datetime.combine(day, time.fromisoformat(s["start"])) <= now
                 self.data.add_task(s["text"], day, s["start"], bool(remind and s["start"] and not late), s["end"])
         return Answer(f"Saved {len(steps)} for {say_day(day, now.date())}: {join([self._say_step(s) for s in steps])}."
-                      + (" I'll remind you when each one with a time starts, as long as the assistant is open." if remind else ""), True)
+                      + (" I'll remind you when each one with a time starts, as long as Kronos is open." if remind else ""), True)
 
     def _timed(self, day: date) -> list[dict]:
         """Everything with a time on one day: routine, calendar and tasks. The same thing saved twice is said once."""

@@ -1,6 +1,6 @@
-# Routine Handler Bot
+# Kronos
 
-A daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, unless you turn on the optional cloud chat.
+Kronos is a daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, unless you turn on the optional cloud chat.
 
 **Status:** phases 1 (testing the laptop), 2 (text chat), 3 (the routine skill) and 5 (reminders and briefings) of 6 are done. The 3D character is on the page and a trial adds the voice. Phase 4, a faster voice, and phase 6, tuning the character, are left. It can also read your Google Calendar.
 

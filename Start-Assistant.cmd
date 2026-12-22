@@ -1,5 +1,5 @@
 @echo off
-title Routine assistant - close this window to stop
+title Kronos - close this window to stop
 cd /d "%~dp0"
 if not exist frontend\dist\index.html (
   cd frontend

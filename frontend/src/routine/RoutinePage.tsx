@@ -146,7 +146,7 @@ function Reminders({ settings, change }: { settings: Settings; change: Change })
         {briefing('evening', 'Evening check-in', '21:00')}
       </ul>
       <PopUps />
-      <p className="hint">Reminders work while the assistant is running and this page is open, even behind other windows.</p>
+      <p className="hint">Reminders work while Kronos is running and this page is open, even behind other windows.</p>
     </section>
   );
 }

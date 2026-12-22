@@ -75,7 +75,7 @@ export function CloudSection({ cloud, change }: { cloud: CloudState; change: Cha
               disabled={!cloud.on}
               onChange={(e) => change({ type: 'cloud', action: 'turn', shares: e.target.checked ? 'on' : 'off' })}
             />
-            Let it see my routine, tasks, calendar and what the assistant knows about me
+            Let it see my routine, tasks, calendar and what Kronos knows about me
           </label>
         </li>
       </ul>

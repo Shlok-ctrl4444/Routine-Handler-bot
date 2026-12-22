@@ -47,7 +47,7 @@ export function Chat() {
       <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} />
       <main>
         <header>
-          <h1>Routine assistant</h1>
+          <h1>Kronos</h1>
           <nav>
             <button aria-pressed={page === 'chat'} onClick={() => setPage('chat')}>
               Chat
@@ -99,7 +99,7 @@ export function Chat() {
         {page === 'routine' && lastAlert && <p role="alert">{lastAlert}</p>}
         {player && <SoundPrompt player={player} />}
         <p className="status" role="status">
-          {!connected ? 'Connecting to the assistant...' : error}
+          {!connected ? 'Connecting to Kronos...' : error}
         </p>
         {player && (
           <TalkButton
