@@ -1,4 +1,6 @@
 import asyncio
+import json
+import time
 from datetime import datetime
 
 import pytest
@@ -9,6 +11,7 @@ from backend.brain.model import ModelError
 from backend.brain.prompt import BLOCK, MAX_CHARS, build
 from backend.main import create_app
 from backend.memory.store import Store
+from backend.voice.voice import HEARING_RATE, MAX_SECONDS, Sentences
 
 PAGE = {"origin": "http://127.0.0.1:8780"}
 
@@ -33,7 +36,16 @@ class FakeModel:
 def path(tmp_path): return tmp_path / "chat.db"
 
 
-def client(path, model=None): return TestClient(create_app(Store(path), model or FakeModel()))
+class FakeVoice:
+    """Speaks text as its own bytes, and hears bytes as text."""
+    def load(self): pass
+    def speak(self, text):
+        if "3" in text: raise RuntimeError("no voice")
+        return text.encode()
+    def hear(self, sound): return sound.decode().strip()
+
+
+def client(path, model=None, voice=None): return TestClient(create_app(Store(path), model or FakeModel(), voice))
 
 
 def until(ws, kind, **match):
@@ -118,3 +130,71 @@ def test_long_chats_are_trimmed_in_blocks():
 def test_time_is_only_given_when_it_matters(text, timed):
     out = build([{"role": "user", "content": text}], datetime(2026, 12, 22, 9, 5))
     assert out[-1]["content"].startswith("[Now:") == timed
+
+
+def everything_until_idle(ws):
+    """Returns (json messages, sounds) up to the end of an answer."""
+    seen, sounds = [], []
+    while True:
+        frame = ws.receive()
+        if frame.get("bytes"):
+            sounds.append(frame["bytes"])
+            continue
+        seen.append(json.loads(frame["text"]))
+        if seen[-1] == {"type": "state", "state": "idle"}:
+            return seen, sounds
+
+
+def test_answers_are_spoken_and_spoken_questions_are_saved(path):
+    with client(path, voice=FakeVoice()) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        assert until(ws, "history")["voice"] is True
+        until(ws, "state", state="idle")
+        ws.send_json({"type": "text", "text": "typed"})
+        assert everything_until_idle(ws)[1] == [b"Reply 1."]
+        ws.send_bytes(b"spoken question")
+        seen, sounds = everything_until_idle(ws)
+        assert sounds == [b"Reply 2."]
+        assert [m["message"]["content"] for m in seen if m["type"] in ("message", "done")] == ["spoken question", "Reply 2."]
+        ws.send_json({"type": "text", "text": "the voice breaks on this one"})
+        seen, sounds = everything_until_idle(ws)
+        assert not sounds and "voice stopped" in next(m["text"] for m in seen if m["type"] == "error")
+        ws.send_json({"type": "new"})
+        until(ws, "history")
+    with client(path) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        assert until(ws, "history")["voice"] is False
+
+
+def test_silence_long_recordings_and_voice_off_are_explained(path):
+    with client(path, voice=FakeVoice()) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        until(ws, "state", state="idle")
+        ws.send_bytes(b"   ")
+        assert "didn't catch" in until(ws, "error")["text"]
+        until(ws, "state", state="idle")
+        ws.send_bytes(b"x" * (MAX_SECONDS * HEARING_RATE * 2 + 2))
+        assert "under 60 seconds" in until(ws, "error")["text"]
+    with client(path) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        until(ws, "state", state="idle")
+        ws.send_bytes(b"hello")
+        assert "not turned on" in until(ws, "error")["text"]
+
+
+def test_stopping_the_voice_does_not_save_the_answer_twice(path):
+    class SlowVoice(FakeVoice):
+        def speak(self, text): time.sleep(0.5); return b"late"
+    with client(path, voice=SlowVoice()) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        until(ws, "state", state="idle")
+        ws.send_json({"type": "text", "text": "hello"})
+        until(ws, "state", state="speaking")
+        ws.send_json({"type": "stop"})
+        seen, sounds = everything_until_idle(ws)
+        assert not sounds and len(seen) == 1
+        ws.send_json({"type": "text", "text": "again"})
+        assert everything_until_idle(ws)[1] == [b"late"]
+    with client(path) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        assert [m["content"] for m in until(ws, "history")["messages"]] == ["hello", "Reply 1.", "again", "Reply 2."]
+
+
+def test_speech_starts_at_the_first_comma_and_skips_symbols():
+    cutter = Sentences()
+    pieces = [p for word in "Good morning, Sam. **Study** at 9:00, then rest! \U0001f600 ".split(" ") for p in cutter.add(word + " ")]
+    assert pieces + cutter.rest() == ["Good morning,", "Sam.", "Study at 9:00, then rest!"]

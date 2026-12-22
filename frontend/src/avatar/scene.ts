@@ -32,6 +32,10 @@ export async function createScene(host: HTMLElement) {
   light(0x7fd0ff, 1, 1.3, 0.5, -0.9);
   light(0x7fd0ff, 0.9, -1.3, 0.5, -0.9);
 
+  const voiceLight = new THREE.PointLight(0x38d6ff, 0, 1.5);
+  voiceLight.position.set(0, 0.12, 0.32);
+  scene.add(voiceLight);
+
   const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 10);
   camera.position.set(0.25, 0.33, 1.7);
   const orbit = new OrbitControls(camera, renderer.domElement);
@@ -84,6 +88,7 @@ export async function createScene(host: HTMLElement) {
     // The small allowance stops screen timing jitter from skipping an extra frame.
     if (now - last < FRAME_MS - 4 || !host.clientWidth) return;
     avatar.update(Math.min((now - last) / 1000, 0.1));
+    voiceLight.intensity = 0.12 * avatar.level;
     last = now;
     orbit.update();
     composer.render();

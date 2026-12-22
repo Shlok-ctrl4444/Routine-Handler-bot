@@ -1,8 +1,10 @@
 """The assistant's backend: one page, one WebSocket.
 
-    .venv\\Scripts\\python -m backend.main [--no-browser]
+    .venv\\Scripts\\python -m backend.main [--voice] [--no-browser]
 """
 import asyncio
+import json
+import logging
 import os
 import sys
 import webbrowser
@@ -16,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.brain.model import ROOT, LocalModel, ModelError
 from backend.brain.prompt import build
 from backend.memory.store import Store
+from backend.voice.voice import HEARING_RATE, MAX_SECONDS, LocalVoice, Sentences
 
 PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
 MAX_MESSAGE = 4000
@@ -26,8 +29,8 @@ ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for po
 class Chat:
     """One open page. Runs at most one answer at a time."""
 
-    def __init__(self, socket: WebSocket, store: Store, model, turn: asyncio.Lock):
-        self.socket, self.store, self.model, self.turn = socket, store, model, turn
+    def __init__(self, socket: WebSocket, store: Store, model, voice, turn: asyncio.Lock):
+        self.socket, self.store, self.model, self.voice, self.turn = socket, store, model, voice, turn
         self.answer: asyncio.Task | None = None
 
     async def send(self, **message):
@@ -43,25 +46,68 @@ class Chat:
 
     async def show_history(self):
         self.conversation = self.store.current_conversation()
-        await self.send(type="history", messages=self.store.messages(self.conversation))
+        await self.send(type="history", messages=self.store.messages(self.conversation),
+                        voice=self.voice is not None)
 
-    async def reply(self):
-        conversation, text = self.conversation, ""
+    async def speak(self, sentences: asyncio.Queue):
+        """Sends each sentence as sound, in order, until it gets None."""
+        try:
+            while (sentence := await sentences.get()) is not None:
+                sound = await asyncio.to_thread(self.voice.speak, sentence)
+                try:
+                    await self.socket.send_bytes(sound)
+                except (WebSocketDisconnect, RuntimeError):
+                    return
+        except Exception:
+            logging.exception("Speaking failed")
+            await self.send(type="error", text="The voice stopped working. You can still read the answer.")
+
+    async def hear(self, sound: bytes) -> str | None:
+        """Turns a spoken question into the user's next message. Returns what went wrong, if anything."""
+        try:
+            text = await asyncio.to_thread(self.voice.hear, sound)
+        except Exception:
+            logging.exception("Listening failed")
+            return "Listening didn't work. Try again, or type your message."
+        if not text:
+            return "I didn't catch any words. Hold the button while you speak."
+        await self.send(type="message", message=self.store.add(self.conversation, "user", text[:MAX_MESSAGE]))
+
+    async def reply(self, sound: bytes | None = None):
+        """Answers the newest message, or the spoken question in sound."""
+        conversation, text, saved, problem, speaker = self.conversation, "", False, None, None
         await self.send(type="state", state="thinking")
         try:
-            async with self.turn:  # the model answers one page at a time
-                async for piece in self.model.reply(build(self.store.messages(conversation), datetime.now())):
-                    text += piece
-                    await self.send(type="token", text=piece)
+            if sound is not None:
+                problem = await self.hear(sound)
+            if not problem:
+                cutter, sentences = Sentences(), asyncio.Queue()
+                if self.voice:
+                    speaker = asyncio.create_task(self.speak(sentences))
+                async with self.turn:  # the model answers one page at a time
+                    async for piece in self.model.reply(build(self.store.messages(conversation), datetime.now())):
+                        text += piece
+                        await self.send(type="token", text=piece)
+                        for sentence in cutter.add(piece):
+                            sentences.put_nowait(sentence)
+                message, saved = self.store.add(conversation, "assistant", text), True
+                await self.send(type="done", message=message)
+                if speaker:
+                    await self.send(type="state", state="speaking")
+                    for sentence in [*cutter.rest(), None]:
+                        sentences.put_nowait(sentence)
+                    await speaker
         except asyncio.CancelledError:
-            message = self.store.add(conversation, "assistant", text, stopped=True) if text else None
-            await self.send(type="done", message=message)
+            pass  # stopped by the user; keep what was written
         except ModelError as error:
+            problem = f"{error} Try again, or restart the assistant."
+        if speaker:
+            speaker.cancel()
+        if not saved:
             message = self.store.add(conversation, "assistant", text, stopped=True) if text else None
             await self.send(type="done", message=message)
-            await self.send(type="error", text=f"{error} Try again, or restart the assistant.")
-        else:
-            await self.send(type="done", message=self.store.add(conversation, "assistant", text))
+        if problem:
+            await self.send(type="error", text=problem)
         await self.send(type="state", state="idle")
 
     async def run(self):
@@ -69,7 +115,19 @@ class Chat:
         await self.send(type="state", state="idle")
         try:
             while True:
-                message = await self.socket.receive_json()
+                frame = await self.socket.receive()
+                if frame["type"] == "websocket.disconnect":
+                    break
+                if sound := frame.get("bytes"):
+                    if not self.voice:
+                        await self.send(type="error", text="Voice is not turned on.")
+                    elif len(sound) > MAX_SECONDS * HEARING_RATE * 2:
+                        await self.send(type="error", text=f"Please keep it under {MAX_SECONDS} seconds.")
+                    else:
+                        await self.stop()
+                        self.answer = asyncio.create_task(self.reply(sound))
+                    continue
+                message = json.loads(frame.get("text") or "null")
                 kind = message.get("type") if isinstance(message, dict) else None
                 if kind == "text":
                     text = str(message.get("text", "")).strip()
@@ -94,11 +152,13 @@ class Chat:
             await self.stop()
 
 
-def create_app(store: Store, model) -> FastAPI:
+def create_app(store: Store, model, voice=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         try:
             await model.start()
+            if voice:
+                await asyncio.to_thread(voice.load)
             yield
         finally:
             await model.close()
@@ -114,7 +174,7 @@ def create_app(store: Store, model) -> FastAPI:
             await socket.close(1008)
             return
         await socket.accept()
-        await Chat(socket, store, model, turn).run()
+        await Chat(socket, store, model, voice, turn).run()
 
     page = ROOT / "frontend/dist"
     if page.exists():
@@ -126,7 +186,8 @@ def main():
     url = f"http://127.0.0.1:{PORT}/"
     store = Store(os.environ.get("ASSISTANT_DB", ROOT / "data/assistant.db"))
     server = uvicorn.Server(uvicorn.Config(
-        create_app(store, LocalModel(url=os.environ.get("ASSISTANT_MODEL_URL"))),
+        create_app(store, LocalModel(port=PORT + 1, url=os.environ.get("ASSISTANT_MODEL_URL")),
+                   LocalVoice(ROOT / "models") if "--voice" in sys.argv else None),
         host="127.0.0.1", port=PORT, log_level="warning"))
 
     async def run():

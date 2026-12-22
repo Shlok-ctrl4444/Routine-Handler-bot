@@ -25,3 +25,5 @@ button:disabled { opacity: 0.45; cursor: default; }
 .stop { background: #ff8f6b; border-color: #ff8f6b; color: #2b0f04; font-weight: 600; }
 :focus-visible { outline: 2px solid #38d6ff; outline-offset: 2px; }
 @media (max-width: 760px) { .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 35dvh minmax(0, 1fr); } }
+.talk { width: 100%; background: #38d6ff; border-color: #38d6ff; color: #04202b; font-weight: 600; touch-action: none; user-select: none; }
+.talk.on { background: #ff8f6b; border-color: #ff8f6b; }

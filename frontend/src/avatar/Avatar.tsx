@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Player } from '../voice/player';
 import type { createScene } from './scene';
 
 type Scene = Awaited<ReturnType<typeof createScene>>;
 
-export function Avatar({ state }: { state: 'idle' | 'thinking' }) {
+type Props = { state: 'idle' | 'listening' | 'thinking'; player: Player | null };
+
+export function Avatar({ state, player }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [scene, setScene] = useState<Scene | null>(null);
   const [failed, setFailed] = useState(false);
@@ -27,6 +30,12 @@ export function Avatar({ state }: { state: 'idle' | 'thinking' }) {
   }, []);
 
   useEffect(() => scene?.avatar.setState(state), [scene, state]);
+  // The mouth and lights follow whatever the player is playing.
+  useEffect(() => {
+    if (!scene || !player) return;
+    scene.avatar.connect(player.context, player.output);
+    return () => scene.avatar.disconnect();
+  }, [scene, player]);
 
   return (
     <div className="avatar" ref={host} role="img" aria-label="The assistant's 3D character">

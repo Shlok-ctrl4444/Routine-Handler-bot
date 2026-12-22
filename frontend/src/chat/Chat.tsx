@@ -1,9 +1,13 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../avatar/Avatar';
+import { TalkButton } from '../voice/TalkButton';
 import { useChat } from './useChat';
 
 export function Chat() {
-  const { messages, partial, thinking, connected, error, send } = useChat();
+  const { messages, partial, state, playing, player, connected, error, setError, send } = useChat();
+  const [listening, setListening] = useState(false);
+  const thinking = state === 'thinking';
+  const busy = state !== 'idle' || playing;
   const [draft, setDraft] = useState('');
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -17,6 +21,7 @@ export function Chat() {
     event?.preventDefault();
     const text = draft.trim();
     if (!text || thinking || !send({ type: 'text', text })) return;
+    void player?.wake();
     follow.current = true;
     setDraft('');
   };
@@ -29,7 +34,7 @@ export function Chat() {
 
   return (
     <div className="app">
-      <Avatar state={thinking && !partial ? 'thinking' : 'idle'} />
+      <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} />
       <main>
         <header>
           <h1>Routine assistant</h1>
@@ -59,6 +64,20 @@ export function Chat() {
         <p className="status" role="status">
           {!connected ? 'Connecting to the assistant...' : error}
         </p>
+        {player && (
+          <TalkButton
+            disabled={!connected}
+            onStart={() => {
+              send({ type: 'stop' });
+              setError('');
+              void player.wake();
+              follow.current = true;
+            }}
+            onListening={setListening}
+            onSound={send}
+            onProblem={setError}
+          />
+        )}
         <form onSubmit={submit}>
           <textarea
             value={draft}
@@ -70,7 +89,7 @@ export function Chat() {
             aria-label="Message"
             autoFocus
           />
-          {thinking ? (
+          {busy && (thinking || !draft.trim()) ? (
             <button type="button" className="stop" onClick={() => send({ type: 'stop' })}>
               Stop
             </button>
