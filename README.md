@@ -2,7 +2,7 @@
 
 A daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, with no cloud model.
 
-**Status:** phases 1 (testing the laptop) and 2 (text chat) of 6 are done. Next is phase 3, the routine skill. The assistant can't save a routine or set reminders yet.
+**Status:** phases 1 (testing the laptop) and 2 (text chat) of 6 are done. The 3D character is shown beside the chat; it does not speak yet. Next is phase 3, the routine skill. The assistant can't save a routine or set reminders yet.
 
 - [docs/plan.md](docs/plan.md): architecture, tech stack and the six phases
 - [docs/phase-1-results.md](docs/phase-1-results.md): what was measured and what it decided
