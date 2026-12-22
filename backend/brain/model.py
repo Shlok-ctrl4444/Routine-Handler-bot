@@ -29,8 +29,9 @@ class LocalModel:
                 if not file.exists():
                     raise ModelError(f"Missing {file.relative_to(ROOT)}. See the README for where to get it.")
             # Phase 1 settings: processor only, 4 threads, thinking off.
+            # Two slots, so picking an action and chatting each keep their own prompt ready.
             self.process = subprocess.Popen(
-                [str(SERVER), "-m", str(MODEL), "-c", "4096", "-np", "1", "-t", "4", "-ngl", "0", "--device", "none",
+                [str(SERVER), "-m", str(MODEL), "-c", "8192", "-np", "2", "-t", "4", "-ngl", "0", "--device", "none",
                  "--host", "127.0.0.1", "--port", str(self.port), "--reasoning-budget", "0", "--jinja"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(240):
@@ -45,7 +46,7 @@ class LocalModel:
         raise ModelError("The model did not load within a minute.")
 
     async def reply(self, messages: list[dict]) -> AsyncIterator[str]:
-        body = {"messages": messages, "max_tokens": 400, "temperature": 0.5, "stream": True,
+        body = {"messages": messages, "max_tokens": 400, "temperature": 0.5, "stream": True, "id_slot": 0,
                 "chat_template_kwargs": {"enable_thinking": False}}
         try:
             async with self.http.stream("POST", "/v1/chat/completions", json=body) as response:
@@ -57,6 +58,18 @@ class LocalModel:
                     choices = json.loads(line[6:]).get("choices")
                     if choices and (piece := choices[0]["delta"].get("content")):
                         yield piece
+        except httpx.HTTPError as error:
+            raise ModelError("The model server is not answering.") from error
+
+    async def complete(self, messages: list[dict], grammar: str, max_tokens: int) -> str:
+        """A short answer in a fixed format, used for picking actions."""
+        body = {"messages": messages, "max_tokens": max_tokens, "temperature": 0, "grammar": grammar, "id_slot": 1,
+                "chat_template_kwargs": {"enable_thinking": False}}
+        try:
+            response = await self.http.post("/v1/chat/completions", json=body)
+            if response.status_code != 200:
+                raise ModelError(f"The model server answered with status {response.status_code}.")
+            return response.json()["choices"][0]["message"]["content"]
         except httpx.HTTPError as error:
             raise ModelError("The model server is not answering.") from error
 

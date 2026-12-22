@@ -2,7 +2,7 @@
 
 A daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, with no cloud model.
 
-**Status:** phases 1 (testing the laptop) and 2 (text chat) of 6 are done. The 3D character is shown beside the chat. A trial joins everything so far, including the voice. Next is phase 3, the routine skill. The assistant can't save a routine or set reminders yet.
+**Status:** phases 1 (testing the laptop), 2 (text chat) and 3 (the routine skill) of 6 are done. The 3D character is on the page and a trial adds the voice. Reminders are saved, but the assistant can't alert you until phase 5.
 
 - [docs/plan.md](docs/plan.md): architecture, tech stack and the six phases
 - [docs/phase-1-results.md](docs/phase-1-results.md): what was measured and what it decided
@@ -28,7 +28,22 @@ Then double-click `Start-Assistant.cmd`. The first start also builds the page, w
 
 It needs two more steps: `.venv\Scripts\pip install -r backend\requirements-voice.txt`, and `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [kokoro-onnx releases](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) in `models/`. The speech recognition model downloads itself on the first start.
 
-Run the tests with `.venv\Scripts\python -m pytest backend`. To work on the page, run the assistant and then `npm run dev` in `frontend`.
+## What you can say
+
+Describe a usual day with times to set up your routine, then check the table and save it. After that:
+
+- "What's my day look like?", "What's next?", "Am I free at 4?", "When is gym?"
+- "Remind me to call home at 7", "I need to buy milk tomorrow", "I finished my workout"
+- "Move lunch to 1:30", "Add piano every Monday at 5 pm", "How was my week?"
+- "Remember I don't take calls before 10"
+
+The model only picks the action and copies your words. Python in [backend/skills/routine/](backend/skills/routine/) does the dates, the schedule and the wording. Changes to the routine wait for your yes, and the My routine page shows everything saved.
+
+## Tests
+
+To check the real model on 45 sample questions, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh`.
+
+Run the other tests with `.venv\Scripts\python -m pytest backend`. To work on the page, run the assistant and then `npm run dev` in `frontend`.
 
 ## See the character
 

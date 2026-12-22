@@ -1,0 +1,132 @@
+"""Asks the real model 30 typed questions about two sample routines and checks the answers.
+
+    .venv\\Scripts\\python -m backend.tests.eval_routine [--fresh] [model server address]
+Starts its own model server unless given an address. The clock is fixed at Tuesday 22 December 2026, 3:20 PM.
+"""
+import asyncio
+import re
+import sqlite3
+import sys
+import time
+from datetime import date, datetime
+
+from backend.brain.model import LocalModel
+from backend.skills.routine.data import Routine
+from backend.skills.routine.skill import RoutineSkill
+
+NOW = datetime(2026, 12, 22, 15, 20)
+
+
+def item(activity, days, start, end=None):
+    return {"id": None, "activity": activity, "days": days, "start": start, "end": end}
+
+
+STUDENT = [item("Wake up", "0123456", "07:00"), item("College", "01234", "09:00", "13:00"), item("Lunch", "0123456", "13:30"),
+           item("Study", "0123456", "16:00", "18:30"), item("Gym", "024", "19:00", "20:00"), item("Sleep", "0123456", "23:00", "07:00")]
+NURSE = [item("Night shift", "014", "21:00", "06:00"), item("Breakfast", "0123456", "08:00"), item("School run", "01234", "15:00", "15:45"),
+         item("Piano practice", "13", "17:30", "18:15"), item("Dinner", "0123456", "19:00"), item("Yoga", "56", "10:00", "11:00")]
+
+# (message, pattern the answer must match, or None for ordinary conversation)
+QUESTIONS = {"student": (STUDENT, [
+    ("What's my day look like?", r"Today you have wake up at 7 AM.*college.*lunch.*study from 4 PM.*sleep"),
+    ("what's next?", r"Next is study at 4 PM, in 40 minutes"),
+    ("When do I go to the gym?", r"Gym from 7 PM to 8 PM on Monday, Wednesday and Friday"),
+    ("Am I free tomorrow at 7:30 in the evening?", r"No, at 7:30 PM tomorrow you have gym"),
+    ("how long do I study for", r"Study .*2 hours and 30 minutes"),
+    ("What do I have on Saturday?", r"On Saturday you have wake up(?!.*college).*study"),
+    ("Remind me to call home at 7", r"Saved: call home at 7 PM today"),
+    ("I have to submit the physics report by Friday", r"tasks: .*physics report.* on Friday"),
+    ("what tasks do I have?", r"2 open: .*call home.*physics report"),
+    ("I finished college for today", r"marked college done"),
+    ("Remember that I don't take calls before 10", r"remember that: .*calls before 10"),
+    ("Move gym to 6 in the evening", r"Gym from 6 PM to 7 PM on Monday, Wednesday and Friday\. Shall I save"),
+    ("yes please", r"^Saved"),
+    ("How was my week?", r"last seven days you did 1 of"),
+    ("Can you give me one tip to stay focused?", None)]), "nurse": (NURSE, [
+    ("What am I supposed to be doing right now?", r"Right now it's school run until 3:45 PM\. Next is piano practice at 5:30 PM"),
+    ("tell me my plan for tomorrow", r"^Tomorrow you have breakfast"),
+    ("Which days do I have piano?", r"Piano practice .* on Tuesday and Thursday"),
+    ("Do I have any free time tomorrow?", r"Tomorrow you're free from 8 AM to 3 PM and from 3:45 PM to 7 PM"),
+    ("What's left for today", r"Still to come today: school run.*piano.*dinner.*night shift(?!.*breakfast)"),
+    ("When does my night shift finish?", r"Night shift from 9 PM to 6 AM"),
+    ("Add swimming on Sundays from 4 to 5 pm", r"Swimming from 4 PM to 5 PM on Sunday\. Shall I save"),
+    ("no, don't save it", r"didn't save"),
+    ("Take yoga out of my routine", r"take yoga from 10 AM to 11 AM on weekends out"),
+    ("ok", r"^Saved"),
+    ("What time is yoga?", r"don't see yoga"),
+    ("in 45 minutes remind me to take the laundry out", r"laundry.* at 4:05 PM today"),
+    ("I've done my piano practice", r"marked piano practice done"),
+    ("What day is it today?", r"Tuesday 22 December"),
+    ("Thanks, that's all", None)])}
+
+# Different wording, written after the instructions were tuned, to check they were not just fitted to the list above.
+FRESH = {"fresh student": (STUDENT, [
+    ("read me today's schedule please", r"Today you have wake up"),
+    ("Is there anything after study?", r"sleep"),
+    ("what time does college end", r"College from 9 AM to 1 PM"),
+    ("Do I have gym on Thursday?", r"Gym .*Monday, Wednesday and Friday|On Thursday you have (?!.*gym)"),
+    ("am I busy at 5 today", r"No, at 5 PM today you have study"),
+    ("don't let me forget to pay the electricity bill tomorrow at 10", r"pay .*electricity bill at 10 AM tomorrow"),
+    ("put print my notes on my list", r"tasks: .*print"),
+    ("just got back from college, it's done", r"marked college done"),
+    ("Lunch should be at 2 instead", r"Lunch at 2 PM every day\. Shall I save"),
+    ("sounds good, yes", r"^Saved"),
+    ("I want to start reading every night from 10 to 10:30", r"[Rr]eading.* from 10 PM to 10:30 PM"),
+    ("cancel", r"didn't save"),
+    ("did I do well this week?", r"last seven days"),
+    ("I'm feeling tired today", None),
+    ("what have I told you about myself?", r"haven't asked me|You told me")])}
+
+# (description, expected rows as "days start end word")
+SETUPS = [
+    ("I wake at 7, study from 9 to 12, walk at 6 and sleep at 11.", ["0123456 07:00 - wake", "0123456 09:00 12:00 study", "0123456 18:00 - walk", "0123456 23:00 - sleep"]),
+    ("On weekdays I get up at half past six, work from 9 to 5 and have dinner around 8 pm. On Saturdays I play football from 10 to 11:30.",
+     ["01234 06:30 - get", "01234 09:00 17:00 work", "01234 20:00 - dinner", "5 10:00 11:30 football"]),
+    ("7:00 breakfast\n8:30 - 14:00 school\n15:00 homework\n17:00 - 18:00 cricket on Monday and Wednesday\n22:30 bed",
+     ["0123456 07:00 - breakfast", "0123456 08:30 14:00 school", "0123456 15:00 - homework", "02 17:00 18:00 cricket", "0123456 22:30 - bed"])]
+
+
+def new_skill(model, items=()):
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    data = Routine(db)
+    data.replace(list(items), date(2026, 12, 1))
+    return RoutineSkill(data, model)
+
+
+async def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    model = LocalModel(port=8791, url=next((a for a in sys.argv[1:] if a.startswith("http")), None))
+    await model.start()
+    right, times = 0, []
+    sets = FRESH if "--fresh" in sys.argv else QUESTIONS
+    try:
+        for name, (items, questions) in sets.items():
+            skill, previous = new_skill(model, items), ""
+            for message, wanted in questions:
+                began = time.perf_counter()
+                answer = await skill.answer(message, previous, NOW)
+                times.append(time.perf_counter() - began)
+                text = answer.text if answer else None
+                ok = text is None if wanted is None else bool(text and re.search(wanted, text, re.I))
+                right += ok
+                previous = text or ""
+                print(f"{'ok  ' if ok else 'MISS'} {times[-1]:.1f}s [{name}] {message}" + ("" if ok else f"\n       got: {text}"))
+        rows_right = rows = 0
+        for description, wanted in [] if "--fresh" in sys.argv else SETUPS:
+            skill = new_skill(model)
+            began = time.perf_counter()
+            await skill.answer(description, "", NOW)
+            got = [f"{i['days']} {i['start']} {i['end'] or '-'} {i['activity'].lower()}" for i in skill.draft or []]
+            hits = sum(any(g.startswith(w.rsplit(" ", 1)[0]) and w.rsplit(" ", 1)[1] in g for g in got) for w in wanted)
+            rows, rows_right = rows + max(len(wanted), len(got)), rows_right + hits
+            print(f"setup {hits}/{len(wanted)} in {time.perf_counter() - began:.1f}s" + ("" if hits == len(wanted) == len(got) else f"\n       got: {got}"))
+        times.sort()
+        print(f"\nQuestions right: {right}/{len(times)}. Setup rows right: {rows_right}/{rows}. "
+              f"Time to answer: middle {times[len(times) // 2]:.1f}s, slowest {times[-1]:.1f}s.")
+    finally:
+        await model.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

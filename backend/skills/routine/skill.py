@@ -1,0 +1,396 @@
+"""The routine skill: carries out the action the model picked and words the answer in Python."""
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+
+from backend.skills.routine import instructions
+from backend.skills.routine.data import Routine
+from backend.skills.routine.describe import describe_day, from_model, lasting
+from backend.skills.routine.times import (DAY, clocks, day_part, days, find_day, join, minutes, say_day, say_days, say_time,
+                                          say_wait, shift, span, when)
+
+YES = re.compile(r"\b(yes|yeah|yep|yup|sure|ok|okay|save|correct|confirm|perfect|looks good|that's right|go ahead)\b", re.I)
+NO = re.compile(r"\b(no|nope|not|cancel|discard|don't|never ?mind|wait|but|wrong)\b", re.I)
+STOP = set("a an the my to of for and at in on with some do go have i me up task reminder time session".split())
+NO_ROUTINE = ("I don't have your routine yet. Tell me about a usual day with times, "
+              "for example: I wake at 7, work from 9 to 5 and go to bed at 11.")
+
+
+@dataclass
+class Answer:
+    text: str
+    changed: bool = False
+
+
+class RoutineSkill:
+    """model needs one method: complete(messages, grammar, max_tokens) -> str."""
+
+    def __init__(self, data: Routine, model):
+        self.data, self.model = data, model
+        self.draft: list[dict] | None = None  # a changed table waiting for the user's yes
+
+    # What the page and the chat model need to know
+    def state(self, now: datetime) -> dict:
+        return {"items": self.data.items(), "draft": self.draft, "facts": self.data.facts(), "tasks": self.data.tasks(),
+                "today": now.date().isoformat(), "done": [i["id"] for i in self.data.on(now.date()) if i["done"]]}
+
+    def background(self) -> str:
+        """Goes into the chat model's instructions, so it only changes when the user's data does."""
+        items, tasks, facts = self.data.items(), self.data.tasks(), self.data.facts()
+        lines = ["The user's routine:"] + [f"- {describe(i)}" for i in items] if items else ["The user has not given a routine yet."]
+        if tasks:
+            lines += ["Open tasks:"] + [f"- {t['text']}" for t in tasks[:15]]
+        if facts:
+            lines += ["The user told you:"] + [f"- {f['text']}" for f in facts[:20]]
+        return "\n".join(lines)
+
+    # Answering
+    async def answer(self, message: str, previous: str, now: datetime) -> Answer | None:
+        """None means the message is ordinary conversation."""
+        try:
+            return await self._answer(message, previous, now)
+        except ValueError:
+            return Answer("I didn't catch what to save. Could you say it another way?")
+
+    async def warm_up(self):
+        """Has the model read its instructions once, which takes seconds, before the user waits for it."""
+        await self._pick("Hello", "")
+
+    async def _pick(self, message: str, previous: str) -> str:
+        return await self.model.complete(
+            # The instructions never change, so the model server only reads them once.
+            [{"role": "system", "content": instructions.PICK},
+             {"role": "user", "content": f"In their routine: {self._names()}\nPrevious answer: {previous[:200] or 'none'}\n"
+                                         f"Message: {message[:1500]}"}],
+            instructions.ACTION_GRAMMAR, 60)
+
+    async def _answer(self, message: str, previous: str, now: datetime) -> Answer | None:
+        if self.draft is not None and len(message.split()) <= 6:
+            if NO.search(message):
+                if not clocks(message):  # "no, at 6" is a correction, so let it through
+                    self.draft = None
+                    return Answer("Okay, I didn't save that.", True)
+            elif YES.search(message):
+                self.save(self.draft, now)
+                return Answer("Saved. You can ask me about your day any time.", True)
+        line = self._obvious(message) or await self._pick(message, previous)
+        action, _, rest = line.strip().partition(" ")
+        parts = [p.strip() for p in rest.split("|")]
+        parts = ["" if p.lower() == "none" else p for p in parts] + ["", "", ""]
+        if action == "routine":
+            return await self._read_routine(message, now)
+        if action == "task" and re.search(r"\bremind me\b|\bdon't let me forget\b", message, re.I):
+            action = "remind"
+        if action == "add" and not clocks(message) and re.search(r"\b(list|tasks?|to-?do)\b", message, re.I):
+            action, parts = "task", [parts[0], parts[1], ""]
+        method = getattr(self, f"_do_{action}", None)
+        return method(parts, message, now) if method else None
+
+    def _obvious(self, message: str) -> str | None:
+        """Messages whose form settles the action, so the model cannot get them wrong."""
+        s = message.strip()
+        if "?" not in s and len(clocks(s)) >= 3 and not re.match(r"(please )?(add|move|remind|change)\b", s, re.I):
+            return "routine"
+        if m := re.match(r"(?:please )?remember (?!to\b)(?:that )?(.+)", s, re.I | re.S):
+            return f"remember {m[1].replace('|', ' ')}"
+        if m := re.match(r"(?:am i|will i be) (?:free|busy|available)\b(.*)", s, re.I):
+            return f"free {m[1].strip(' ?').replace('|', ' ') or 'today'}"
+        if re.match(r"(when|what time|(what|which) days?|how long) (do|does|is|are|am|will)\b", s, re.I):
+            known = [*self.data.items(), *({"activity": t["text"]} for t in self.data.tasks())]
+            subject = re.sub(r"^(when|what time|what|which|how long)|\b(days?|does|is|are|am|will|get|finish|start|end|over)\b|[?|]",
+                             " ", s, flags=re.I)
+            if find(subject, known, "activity"):
+                return f"when {subject.strip()}"
+        return None
+
+    def change(self, what: dict, now: datetime):
+        """A change made on the page. Raises ValueError with a message for the user when it is not valid."""
+        action, row = what.get("action"), what.get("id")
+        if action == "save":
+            self.save(what["items"], now)
+        elif action == "discard":
+            self.draft = None
+        elif action == "mark":
+            self.data.mark(int(row), now.date(), bool(what.get("done")))
+        elif action == "add_task":
+            self.data.add_task(what["text"], date.fromisoformat(what["day"]) if what.get("day") else None)
+        elif action == "finish_task":
+            self.data.finish_task(int(row), now)
+        elif action == "delete_task":
+            self.data.delete_task(int(row))
+        elif action == "delete_fact":
+            self.data.delete_fact(int(row))
+
+    def save(self, items: list[dict], now: datetime):
+        self.data.replace(items, now.date())
+        self.draft = None
+
+    def _names(self) -> str:
+        return ", ".join(dict.fromkeys(i["activity"] for i in self.data.items())) or "nothing yet"
+
+    async def _read_routine(self, message: str, now: datetime) -> Answer | None:
+        items = describe_day(message) or await self._ask_for_table(message)
+        if not items:
+            return Answer("I couldn't find any times in that. " + NO_ROUTINE.split(". ", 1)[1])
+        current = self.data.items()
+        for item in items:  # the same activity again is a correction, not a second entry
+            current = [c for c in current if c["activity"].lower() != item["activity"].lower()]
+        return self._propose(current + items, "Here is what I understood: "
+                             + join([describe(i, False) for i in items]) + ". Shall I save it?")
+
+    async def _ask_for_table(self, message: str) -> list[dict]:
+        text = await self.model.complete([{"role": "system", "content": instructions.READ_ROUTINE},
+                                          {"role": "user", "content": message}],
+                                         instructions.ROUTINE_GRAMMAR.replace("LINES", str(min(max(len(clocks(message)), 1), 30))), 700)
+        items = from_model(text)
+        if not re.search(rf"\b({DAY}|weekdays?|weekends?|working days?)\b", message, re.I):
+            for item in items:  # no days were named, so any in the table are invented
+                item["days"] = "0123456"
+        return items
+
+    def _propose(self, items: list[dict], text: str) -> Answer:
+        self.draft = sorted(items, key=lambda i: i["start"])
+        return Answer(text, True)
+
+    # Questions
+    def _do_schedule(self, parts, message, now):
+        day = find_day(parts[0], now)[0] or find_day(message, now)[0] or now.date()
+        items, tasks = self.data.on(day), self._tasks_on(day, now)
+        name = say_day(day, now.date())
+        if not self.data.items() and not tasks:
+            return Answer(NO_ROUTINE)
+        text = f"{capital(name)} you have {join([slot(i) for i in items])}." if items else f"You have nothing planned {name}."
+        return Answer(text + self._say_tasks(tasks, now))
+
+    def _do_left(self, parts, message, now):
+        if not self.data.items():
+            return Answer(NO_ROUTINE)
+        clock = now.strftime("%H:%M")
+        items = [i for i in self.data.on(now.date()) if not i["done"] and (i["start"] > clock or ends_later(i, clock))]
+        text = f"Still to come today: {join([slot(i) for i in items])}." if items else "Nothing else is planned today."
+        return Answer(text + self._say_tasks(self._tasks_on(now.date(), now), now))
+
+    def _do_next(self, parts, message, now):
+        if not self.data.items():
+            return Answer(NO_ROUTINE)
+        running = [i for start, end, i in self._blocks(now) if start <= now < end]
+        text = f"Right now it's {join([i['activity'].lower() + ' until ' + say_time(i['end']) for i in running])}. " if running else ""
+        coming = [(start, i["activity"].lower()) for start, _, i in self._blocks(now) if start > now]
+        coming += [(datetime.combine(date.fromisoformat(t["day"]), time.fromisoformat(t["time"])), t["text"])
+                   for t in self.data.tasks() if t["day"] and t["time"]]
+        coming = sorted(c for c in coming if c[0] > now)
+        if not coming:
+            return Answer(text + "Nothing else is coming up.")
+        start, name = coming[0]
+        day = "" if start.date() == now.date() else f" {say_day(start.date(), now.date())}"
+        wait = say_wait(round((start - now).total_seconds() / 60))
+        return Answer(f"{text}Next is {name} at {say_time(start.time())}{day}, in {wait}.")
+
+    def _do_when(self, parts, message, now):
+        items = find(parts[0], self.data.items(), "activity")
+        if items:
+            return Answer(" ".join(f"{describe(i)}{length(i)}." for i in items))
+        if tasks := find(parts[0], self.data.tasks(), "text"):
+            return Answer(" ".join(f"{self._say_task(t, now)}." for t in tasks))
+        return Answer(f"I don't see {parts[0]} in your routine or tasks." if self.data.items() else NO_ROUTINE)
+
+    def _do_free(self, parts, message, now):
+        if not self.data.items():
+            return Answer(NO_ROUTINE)
+        day, clock = when(parts[0], now)
+        if clock is None:
+            day = day or find_day(message, now)[0] or now.date()
+            return Answer(self._gaps(day, now))
+        at = datetime.combine(day, clock)
+        busy = [i for start, end, i in self._blocks(at) if start <= at < end or start == at]
+        name = f"at {say_time(clock)} {say_day(day, now.date())}"
+        if busy:
+            return Answer(f"No, {name} you have {join([slot(i) for i in busy])}.")
+        after = [start for start, _, _ in self._blocks(at) if start > at and start.date() == day]
+        return Answer(f"Yes, you're free {name}" + (f", until {say_time(min(after).time())}." if after else "."))
+
+    def _do_tasks(self, parts, message, now):
+        tasks = self.data.tasks()
+        return Answer(f"You have {len(tasks)} open: {join([self._say_task(t, now) for t in tasks])}." if tasks
+                      else "You have no open tasks.")
+
+    def _do_facts(self, parts, message, now):
+        facts = self.data.facts()
+        return Answer("You told me: " + ". ".join(f["text"].rstrip(".") for f in facts) + "." if facts
+                      else "You haven't asked me to remember anything yet.")
+
+    def _do_time(self, parts, message, now):
+        return Answer(f"It's {say_time(now.time())} on {now:%A} {now.day} {now:%B}.")
+
+    def _do_summary(self, parts, message, now):
+        today = bool(re.search(r"\btoday\b", f"{parts[0]} {message}".lower()))
+        habits = self.data.habits(now, 1 if today else 7)
+        finished = self.data.finished_tasks(now.date() - timedelta(0 if today else 6))
+        name = "Today" if today else "In the last seven days"
+        if not habits and not finished:
+            return Answer(f"{name}, nothing from your routine has come up yet." if self.data.items() else NO_ROUTINE)
+        text = ""
+        if habits:
+            text = (f"{name} you did {sum(h['done'] for h in habits)} of {sum(h['due'] for h in habits)} planned activities: "
+                    + join([f"{h['activity'].lower()} {h['done']} of {h['due']}" for h in habits]) + ".")
+        if finished:
+            text += f" You also finished {join([t['text'] for t in finished])}."
+        return Answer(text.strip())
+
+    # Changes that are saved at once
+    def _do_task(self, parts, message, now, remind=False):
+        text, words = parts[0], trusted(parts[1], message)
+        day, clock = when(words, now) if words else (None, None)
+        if remind and clock is None:
+            return Answer(f"What time should I note for {text}?" if text else "What should I remind you about, and when?")
+        task = {"text": text, "day": day and day.isoformat(), "time": clock and clock.strftime("%H:%M"), "remind": remind}
+        self.data.add_task(text, day, task["time"], remind)
+        if remind:
+            return Answer(f"Saved: {self._say_task(task, now)}. I can't alert you yet, so please keep another alarm for now.", True)
+        return Answer(f"Added to your tasks: {self._say_task(task, now)}.", True)
+
+    def _do_remind(self, parts, message, now):
+        return self._do_task(parts, message, now, remind=True)
+
+    def _do_done(self, parts, message, now):
+        items = find(parts[0], self.data.on(now.date()), "activity")
+        tasks = find(parts[0], self.data.tasks(), "text")
+        if items and not (tasks and len(tasks) < len(items)):
+            waiting = [i for i in items if not i["done"]]
+            if not waiting:
+                return Answer(f"{items[0]['activity']} is already marked done today.")
+            self.data.mark(waiting[0]["id"], now.date())
+            return Answer(f"Nice. I marked {waiting[0]['activity'].lower()} done for today.", True)
+        if tasks:
+            self.data.finish_task(tasks[0]["id"], now)
+            return Answer(f"Nice. I ticked off {tasks[0]['text']}.", True)
+        return Answer(f"I don't see {parts[0]} in today's routine or your tasks, so I didn't mark anything.")
+
+    def _do_drop(self, parts, message, now):
+        tasks = find(parts[0], self.data.tasks(), "text")
+        if not tasks:
+            return Answer(f"I don't see {parts[0]} in your tasks.")
+        self.data.delete_task(tasks[0]["id"])
+        return Answer(f"I removed {tasks[0]['text']} from your tasks.", True)
+
+    def _do_remember(self, parts, message, now):
+        self.data.add_fact(parts[0])
+        return Answer(f"I'll remember that: {parts[0].rstrip('.')}.", True)
+
+    # Changes to the routine, which wait for the user's yes
+    def _table(self) -> list[dict]:
+        return self.draft if self.draft is not None else self.data.items()
+
+    def _do_add(self, parts, message, now):
+        found = span(trusted(parts[2], message), day_part(message))
+        if not found:
+            return Answer(f"What time is {parts[0]}?")
+        start, end = found
+        if end is None and (length := lasting(message)):
+            end = shift(start, length)
+        item = {"id": None, "activity": capital(parts[0]), "days": days(parts[1]), "start": start, "end": end}
+        return self._propose(self._table() + [item], f"I'll add {describe(item, False)}. Shall I save it?")
+
+    def _do_move(self, parts, message, now):
+        table = self._table()
+        items = find(parts[0], table, "activity")
+        if not items:
+            return Answer(f"I don't see {parts[0]} in your routine.")
+        old, words = items[0], trusted(parts[1], message)
+        found = span(words, day_part(words), near=old["start"])
+        if not found:
+            return Answer(f"What time should {old['activity'].lower()} be?")
+        start, end = found
+        if end is None and old["end"]:  # keep its length
+            end = shift(start, minutes(old["end"]) - minutes(old["start"]))
+        new = {**old, "start": start, "end": end}
+        return self._propose([new if i is old else i for i in table], f"I'll change that to {describe(new, False)}. Shall I save it?")
+
+    def _do_remove(self, parts, message, now):
+        table = self._table()
+        items = find(parts[0], table, "activity")
+        if not items:
+            return Answer(f"I don't see {parts[0]} in your routine.")
+        return self._propose([i for i in table if i is not items[0]],
+                             f"I'll take {describe(items[0], False)} out of your routine. Shall I save that?")
+
+    # Helpers that need the data
+    def _blocks(self, around: datetime):
+        """Activities from the day before to a week after, as real start and end times."""
+        for back in range(-1, 8):
+            day = around.date() + timedelta(back)
+            for i in self.data.on(day):
+                start = datetime.combine(day, time.fromisoformat(i["start"]))
+                end = datetime.combine(day, time.fromisoformat(i["end"])) if i["end"] else start
+                yield start, end + timedelta(1) if end < start else end, i
+
+    def _gaps(self, day: date, now: datetime) -> str:
+        blocks = sorted((s, e, i["activity"]) for s, e, i in self._blocks(datetime.combine(day, time())) if s.date() == day)
+        name = say_day(day, now.date())
+        if not blocks:
+            return f"You have nothing planned {name}, so you're free all day."
+        gaps, until = [], blocks[0][0]
+        if day == now.date():
+            until = max(until, now.replace(second=0, microsecond=0))
+        for start, end, _ in blocks:
+            if start - until >= timedelta(minutes=30):
+                gaps.append(f"from {say_time(until.time())} to {say_time(start.time())}")
+            until = max(until, end)
+        return f"{capital(name)} you're free {join(gaps)}." if gaps else f"You have no free gaps between activities {name}."
+
+    def _tasks_on(self, day: date, now: datetime) -> list[dict]:
+        """Tasks for that day. Today also shows overdue and undated ones."""
+        iso, today = day.isoformat(), day == now.date()
+        return [t for t in self.data.tasks() if t["day"] == iso or (today and (t["day"] is None or t["day"] < iso))]
+
+    def _say_tasks(self, tasks, now) -> str:
+        return f" Open task{'s' if len(tasks) > 1 else ''}: {join([self._say_task(t, now) for t in tasks])}." if tasks else ""
+
+    def _say_task(self, t: dict, now: datetime) -> str:
+        day = f" {say_day(date.fromisoformat(t['day']), now.date())}" if t["day"] else ""
+        return t["text"] + (f" at {say_time(t['time'])}" if t["time"] else "") + day
+
+
+def capital(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def ends_later(i: dict, clock: str) -> bool:
+    return bool(i["end"]) and i["start"] <= clock and (i["end"] > clock or i["end"] < i["start"])
+
+
+def slot(i: dict) -> str:
+    done = " (done)" if i.get("done") else ""
+    return i["activity"].lower() + (f" from {say_time(i['start'])} to {say_time(i['end'])}" if i["end"] else f" at {say_time(i['start'])}") + done
+
+
+def describe(i: dict, starts_sentence: bool = True) -> str:
+    text = f"{slot({**i, 'done': False})} {say_days(i['days'])}"
+    return capital(text) if starts_sentence else text
+
+
+def length(i: dict) -> str:
+    return f", so {say_wait((minutes(i['end']) - minutes(i['start'])) % 1440)}" if i["end"] else ""
+
+
+def stem(word: str) -> str:
+    return re.sub(r"(ing|ed|es|s|e)$", "", word) if len(word) > 3 else word
+
+
+def find(name: str, rows: list[dict], key: str) -> list[dict]:
+    """Rows whose name shares the most words with name. Empty when nothing matches."""
+    def words(s): return {stem(w) for w in re.findall(r"[a-z0-9]+", s.lower()) if w not in STOP} or {s.lower().strip()}
+    wanted = words(name)
+    scored = [(len(wanted & words(r[key])) / len(wanted | words(r[key])), r) for r in rows]
+    best = max((s for s, _ in scored), default=0)
+    return [r for s, r in scored if s == best] if best else []
+
+
+def trusted(copied: str, message: str) -> str:
+    """The time words the model copied, or the whole message if it changed or dropped the clock time."""
+    if not clocks(copied) and re.search(r"\d:\d\d|\d ?[ap]\.?m\b|\bat (\d|noon|half|quarter)", message, re.I):
+        return message
+    if not copied:
+        return ""
+    known = {(h % 12, m) for h, m, _ in clocks(message)}
+    return copied if all((h % 12, m) in known for h, m, _ in clocks(copied)) else message

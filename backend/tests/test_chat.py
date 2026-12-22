@@ -21,6 +21,7 @@ class FakeModel:
     def __init__(self): self.asked = []
     async def start(self): pass
     async def close(self): pass
+    async def complete(self, messages, grammar, max_tokens): return "chat"
 
     async def reply(self, messages):
         self.asked.append(messages)
@@ -198,3 +199,39 @@ def test_speech_starts_at_the_first_comma_and_skips_symbols():
     cutter = Sentences()
     pieces = [p for word in "Good morning, Sam. **Study** at 9:00, then rest! \U0001f600 ".split(" ") for p in cutter.add(word + " ")]
     assert pieces + cutter.rest() == ["Good morning,", "Sam.", "Study at 9:00, then rest!"]
+
+
+def test_routine_by_chat_and_by_page_reaches_every_open_page(path):
+    with client(path) as c:
+        with c.websocket_connect("/ws", headers=PAGE) as ws, c.websocket_connect("/ws", headers=PAGE) as other:
+            assert until(ws, "routine")["items"] == []
+            until(other, "routine")
+            ws.send_json({"type": "text", "text": "I wake at 7, study from 9 to 12, walk at 6"})
+            draft = until(ws, "routine")["draft"]
+            assert "Shall I save it?" in until(ws, "done")["message"]["content"]
+            assert [i["start"] for i in draft] == ["07:00", "09:00", "18:00"] == [i["start"] for i in until(other, "routine")["draft"]]
+            ws.send_json({"type": "routine", "action": "save", "items": [{**draft[0], "start": "06:45"}, *draft[1:]]})
+            state = until(other, "routine")
+            assert state["draft"] is None and state["items"][0]["start"] == "06:45"
+            until(ws, "routine")
+            ws.send_json({"type": "routine", "action": "save", "items": [{"activity": "Walk", "days": "", "start": "18:00"}]})
+            assert "at least one day" in until(ws, "error")["text"]
+            assert len(until(ws, "routine")["items"]) == 3
+            ws.send_json({"type": "routine", "action": "mark"})
+            assert "didn't work" in until(ws, "error")["text"]
+            until(ws, "routine")
+            ws.send_json({"type": "routine", "action": "add_task", "text": "buy milk"})
+            task = until(ws, "routine")["tasks"][0]
+            ws.send_json({"type": "routine", "action": "finish_task", "id": task["id"]})
+            assert until(ws, "routine")["tasks"] == []
+    with client(path) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        assert len(until(ws, "routine")["items"]) == 3
+
+
+def test_ordinary_chat_knows_the_routine(path):
+    model = FakeModel()
+    with client(path, model) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        ws.send_json({"type": "routine", "action": "save", "items": [{"activity": "Walk", "days": "0123456", "start": "18:00"}]})
+        ws.send_json({"type": "text", "text": "Any tips?"})
+        until(ws, "done")
+    assert "Walk at 6 PM every day" in model.asked[0][0]["content"]

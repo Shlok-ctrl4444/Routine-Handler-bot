@@ -243,8 +243,10 @@ Test the laptop first, including the finished character, then build the assistan
    - The character held 30 fps throughout, so the hair can stay as it is.
 2. **Text chat (done).** Build the FastAPI backend, WebSocket and a plain chat page with streaming replies and a stop button.
    - Done when a 10-message conversation works and a reload keeps the history.
-3. **Routine skill.** Add first-run setup, the Routine page, memory and the seven routine tools, all tested by typing.
+3. **Routine skill (done).** Add first-run setup, the Routine page, memory and the seven routine tools, all tested by typing.
    - Done when a new user can set up a routine from empty, and 30 typed questions about two different sample routines are answered correctly.
+   - All 30 passed, in about 0.8 seconds each. So did 15 more with different wording, after fixes based on some of them, so real use will score lower.
+   - The model picks one of 19 actions and Python words the answer. Asking for the name, briefing times and which items need reminders moved to phase 5, where they are used.
 4. **Voice.** Add push-to-talk, speech to text, and sentence-by-sentence speech.
    - Done when the first spoken word arrives within 2.5 seconds on most of 20 test questions.
 

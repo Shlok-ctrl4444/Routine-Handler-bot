@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../avatar/Avatar';
+import { DraftCard } from '../routine/DraftCard';
+import { RoutinePage } from '../routine/RoutinePage';
 import { TalkButton } from '../voice/TalkButton';
 import { useChat } from './useChat';
 
 export function Chat() {
-  const { messages, partial, state, playing, player, connected, error, setError, send } = useChat();
+  const { messages, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
+  const [page, setPage] = useState<'chat' | 'routine'>('chat');
   const [listening, setListening] = useState(false);
   const thinking = state === 'thinking';
   const busy = state !== 'idle' || playing;
@@ -15,7 +18,7 @@ export function Chat() {
   // Follow new text, unless the user has scrolled up to read.
   useLayoutEffect(() => {
     if (follow.current && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages, partial, thinking]);
+  }, [messages, partial, thinking, page, routine?.draft]);
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
@@ -23,6 +26,7 @@ export function Chat() {
     if (!text || thinking || !send({ type: 'text', text })) return;
     void player?.wake();
     follow.current = true;
+    setPage('chat');
     setDraft('');
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -38,12 +42,24 @@ export function Chat() {
       <main>
         <header>
           <h1>Routine assistant</h1>
-          <button onClick={() => send({ type: 'new' })} disabled={!connected || (!messages.length && !thinking)}>
-            New chat
-          </button>
+          <nav>
+            <button aria-pressed={page === 'chat'} onClick={() => setPage('chat')}>
+              Chat
+            </button>
+            <button aria-pressed={page === 'routine'} onClick={() => setPage('routine')}>
+              My routine
+            </button>
+          </nav>
+          {page === 'chat' && (
+            <button onClick={() => send({ type: 'new' })} disabled={!connected || (!messages.length && !thinking)}>
+              New chat
+            </button>
+          )}
         </header>
+        {page === 'routine' && routine && <RoutinePage routine={routine} change={send} />}
         <div
           className="log"
+          hidden={page !== 'chat'}
           ref={log}
           role="log"
           aria-label="Conversation"
@@ -51,7 +67,11 @@ export function Chat() {
           onScroll={({ currentTarget: el }) => (follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40)}
         >
           {connected && !messages.length && !thinking && (
-            <p className="empty">Tell me about your day, or ask me to help plan it.</p>
+            <p className="empty">
+              {routine?.items.length
+                ? "Ask what's next, add a task, or change your routine."
+                : 'Tell me about a usual day with times. For example: I wake at 7, work from 9 to 5 and go to bed at 11.'}
+            </p>
           )}
           {messages.map((m) => (
             <div key={m.id} className={`message ${m.role}`}>
@@ -61,6 +81,9 @@ export function Chat() {
           ))}
           {thinking && <div className="message assistant">{partial || <span className="dots">Thinking</span>}</div>}
         </div>
+        {page === 'chat' && routine?.draft && !thinking && (
+          <DraftCard draft={routine.draft} saved={routine.items} change={send} onEdit={() => setPage('routine')} />
+        )}
         <p className="status" role="status">
           {!connected ? 'Connecting to the assistant...' : error}
         </p>
@@ -71,6 +94,7 @@ export function Chat() {
               send({ type: 'stop' });
               setError('');
               void player.wake();
+              setPage('chat');
               follow.current = true;
             }}
             onListening={setListening}

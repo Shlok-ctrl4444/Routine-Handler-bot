@@ -18,6 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from backend.brain.model import ROOT, LocalModel, ModelError
 from backend.brain.prompt import build
 from backend.memory.store import Store
+from backend.skills.routine.data import Routine
+from backend.skills.routine.skill import RoutineSkill
 from backend.voice.voice import HEARING_RATE, MAX_SECONDS, LocalVoice, Sentences
 
 PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
@@ -29,8 +31,9 @@ ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for po
 class Chat:
     """One open page. Runs at most one answer at a time."""
 
-    def __init__(self, socket: WebSocket, store: Store, model, voice, turn: asyncio.Lock):
+    def __init__(self, socket: WebSocket, store: Store, model, voice, skill: RoutineSkill, turn: asyncio.Lock, pages: set):
         self.socket, self.store, self.model, self.voice, self.turn = socket, store, model, voice, turn
+        self.skill, self.pages = skill, pages
         self.answer: asyncio.Task | None = None
 
     async def send(self, **message):
@@ -48,6 +51,23 @@ class Chat:
         self.conversation = self.store.current_conversation()
         await self.send(type="history", messages=self.store.messages(self.conversation),
                         voice=self.voice is not None)
+
+    async def show_routine(self, everywhere: bool = True):
+        state = self.skill.state(datetime.now())
+        for page in list(self.pages) if everywhere else [self]:
+            await page.send(type="routine", **state)
+
+    async def think(self, conversation: int):
+        """Yields the answer to the newest message: from the routine skill if it can, else from the model."""
+        history, now = self.store.messages(conversation), datetime.now()
+        previous = history[-2]["content"] if len(history) > 1 else ""
+        if answer := await self.skill.answer(history[-1]["content"], previous, now):
+            if answer.changed:
+                await self.show_routine()
+            yield answer.text
+            return
+        async for piece in self.model.reply(build(history, now, self.skill.background())):
+            yield piece
 
     async def speak(self, sentences: asyncio.Queue):
         """Sends each sentence as sound, in order, until it gets None."""
@@ -85,7 +105,7 @@ class Chat:
                 if self.voice:
                     speaker = asyncio.create_task(self.speak(sentences))
                 async with self.turn:  # the model answers one page at a time
-                    async for piece in self.model.reply(build(self.store.messages(conversation), datetime.now())):
+                    async for piece in self.think(conversation):
                         text += piece
                         await self.send(type="token", text=piece)
                         for sentence in cutter.add(piece):
@@ -111,7 +131,9 @@ class Chat:
         await self.send(type="state", state="idle")
 
     async def run(self):
+        self.pages.add(self)
         await self.show_history()
+        await self.show_routine(everywhere=False)
         await self.send(type="state", state="idle")
         try:
             while True:
@@ -146,17 +168,30 @@ class Chat:
                     if self.store.messages(self.conversation):
                         self.store.new_conversation()
                     await self.show_history()
+                elif kind == "routine":
+                    try:
+                        self.skill.change(message, datetime.now())
+                    except (KeyError, TypeError, AttributeError):
+                        await self.send(type="error", text="That change didn't work. Reload the page and try again.")
+                    except ValueError as error:
+                        await self.send(type="error", text=str(error))
+                    await self.show_routine()
         except (WebSocketDisconnect, ValueError):
             pass
         finally:
+            self.pages.discard(self)
             await self.stop()
 
 
 def create_app(store: Store, model, voice=None) -> FastAPI:
+    skill = RoutineSkill(Routine(store.db), model)
+    pages: set[Chat] = set()
+
     @asynccontextmanager
     async def lifespan(app):
         try:
             await model.start()
+            await skill.warm_up()
             if voice:
                 await asyncio.to_thread(voice.load)
             yield
@@ -174,7 +209,7 @@ def create_app(store: Store, model, voice=None) -> FastAPI:
             await socket.close(1008)
             return
         await socket.accept()
-        await Chat(socket, store, model, voice, turn).run()
+        await Chat(socket, store, model, voice, skill, turn, pages).run()
 
     page = ROOT / "frontend/dist"
     if page.exists():

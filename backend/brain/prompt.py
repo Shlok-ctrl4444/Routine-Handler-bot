@@ -4,8 +4,8 @@ from datetime import datetime
 
 SYSTEM = (
     "You are a friendly daily routine assistant. Answer in one to four short sentences of plain text, "
-    "without markdown or emoji. Only use times and tasks the user has told you, and ask when you don't know. "
-    "You have no internet, weather or maps. You cannot save a routine or set reminders yet; say so if asked.")
+    "without markdown or emoji. Only use times and tasks listed below or told by the user, and ask when you don't know. "
+    "You have no internet, weather or maps. You cannot save or change anything in this answer, so never say you did.")
 # About 1,500 tokens. Longer prompts make the first word slow on this laptop.
 MAX_CHARS = 6000
 BLOCK = 8
@@ -16,8 +16,8 @@ ABOUT_NOW = re.compile(
     re.IGNORECASE)
 
 
-def build(history: list[dict], now: datetime) -> list[dict]:
-    """history ends with the user's new message."""
+def build(history: list[dict], now: datetime, background: str = "") -> list[dict]:
+    """history ends with the user's new message. background is what the skills know about the user."""
     # Drop old messages eight at a time. The start then stays the same for several turns,
     # so the model server can reuse its work instead of rereading the whole chat.
     start = 0
@@ -27,4 +27,4 @@ def build(history: list[dict], now: datetime) -> list[dict]:
     # The time goes with the newest message, because changing the instructions would also undo that reuse.
     if ABOUT_NOW.search(messages[-1]["content"]):
         messages[-1]["content"] = f"[Now: {now:%A %d %B %Y, %H:%M}]\n{messages[-1]['content']}"
-    return [{"role": "system", "content": SYSTEM}, *messages]
+    return [{"role": "system", "content": f"{SYSTEM}\n\n{background}".strip()}, *messages]

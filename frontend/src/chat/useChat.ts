@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RoutineChange, RoutineState } from '../routine/types';
 import { Player } from '../voice/player';
 
 export type Message = { id: number; role: 'user' | 'assistant'; content: string; stopped: boolean };
@@ -9,7 +10,10 @@ type ServerMessage =
   | { type: 'state'; state: 'idle' | 'thinking' | 'speaking' }
   | { type: 'token'; text: string }
   | { type: 'done'; message: Message | null }
+  | ({ type: 'routine' } & RoutineState)
   | { type: 'error'; text: string };
+
+type ClientMessage = { type: 'text'; text: string } | { type: 'stop' } | { type: 'new' } | RoutineChange | ArrayBuffer;
 
 /** Keeps one WebSocket open to the backend, reconnecting when it drops. */
 export function useChat() {
@@ -21,6 +25,7 @@ export function useChat() {
   const speaker = useRef<Player | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
+  const [routine, setRoutine] = useState<RoutineState | null>(null);
   const socket = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -51,6 +56,9 @@ export function useChat() {
             setState(m.state);
             if (m.state === 'thinking') speaker.current?.expect();
             break;
+          case 'routine':
+            setRoutine(m);
+            break;
           case 'token':
             setPartial((text) => text + m.text);
             break;
@@ -80,18 +88,14 @@ export function useChat() {
     };
   }, []);
 
-  const send = useCallback((message: { type: 'text'; text: string } | { type: 'stop' } | { type: 'new' } | ArrayBuffer) => {
+  const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState !== WebSocket.OPEN) return false;
-    speaker.current?.halt();
-    if (message instanceof ArrayBuffer) {
-      setError('');
-      socket.current.send(message);
-      return true;
-    }
-    if (message.type !== 'stop') setError('');
-    socket.current.send(JSON.stringify(message));
+    const sound = message instanceof ArrayBuffer;
+    if (sound || message.type !== 'routine') speaker.current?.halt();
+    if (sound || message.type !== 'stop') setError('');
+    socket.current.send(sound ? message : JSON.stringify(message));
     return true;
   }, []);
 
-  return { messages, partial, state, playing, player, connected, error, setError, send };
+  return { messages, routine, partial, state, playing, player, connected, error, setError, send };
 }
