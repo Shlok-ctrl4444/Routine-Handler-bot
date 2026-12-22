@@ -1,32 +1,33 @@
 """What the model is told when it picks an action. It only picks and copies; skill.py does the work."""
 
-# One line, so it takes about a second. The grammar makes any other output impossible.
+# One short line, because every word takes time. The grammar makes any other output impossible.
 ACTION_GRAMMAR = r'''
-root ::= "schedule " t | "left" | "next" | "when " t | "free " t | "tasks" | "task " t "| " t | "remind " t "| " t | "done " t | "drop " t | "remember " t | "facts" | "summary " t | "routine" | "add " t "| " t "| " t | "move " t "| " t | "remove " t | "time" | "chat"
+root ::= "schedule " t | "left" | "next" | "when " t | "free " t | "tasks" | "task " t "| " t | "remind " t "| " t | "done " t | "remember " t | "facts" | "summary " t | "list" | "routine" | "add " n | "change " n | "delete " n | "time" | "chat"
 t ::= [^|\n]{1,90}
+n ::= [^|;\n]{1,60}
 '''
 
-PICK = """You route messages for a daily routine assistant. Reply with one action line for the message. Copy times and days exactly as the user wrote them. Write "none" for a missing part.
+PICK = """You turn the user's newest message into one command for a daily routine assistant. The saved items and the conversation tell you what "it", "the same" and short replies mean. Write names as they are saved. Copy times and days as the user wrote them. Write "none" for a missing WHEN.
 
 schedule DAY: read out the plan for a day
 left: what remains today
 next: what is happening now or next
-when ACTIVITY: what time or day an activity is, or how long it takes
+when NAME: what time or day one item is, or how long it takes
 free TIME OR DAY: whether they are free, or when they have free time
-tasks: list tasks and reminders
+list: read out the whole routine
+tasks: read out tasks and reminders
 task TEXT | WHEN: save something to do once
-remind TEXT | WHEN: they ask to be reminded
-done ACTIVITY: they finished something
-drop TASK: delete a task or reminder
-remember FACT: save a lasting fact about the user
+remind TEXT | WHEN: they ask to be reminded or woken once
+add NAME: a new repeating activity, which is not saved yet
+change NAME: new days or a new time for a saved item, or skipping it on some days
+delete NAME: remove a saved item completely
+done NAME: they finished something
+remember FACT: save a lasting fact the user states about themselves
 facts: what is known about the user
 summary PERIOD: how well they kept their habits
 routine: they describe several activities of their usual day with times
-add ACTIVITY | DAYS | TIME: add one repeating activity
-move ACTIVITY | NEW TIME: change the time of a repeating activity
-remove ACTIVITY: delete a repeating activity
 time: the current time or date
-chat: anything else, such as greetings, advice, opinions or general questions
+chat: greetings, thanks, advice, opinions, complaints, questions about the assistant, anything else
 
 Examples:
 What's my day look like? => schedule today
@@ -35,8 +36,6 @@ Do I have anything after lunch? => schedule today
 What's still left today? => left
 What should I be doing right now? => next
 What time is yoga? => when yoga
-When do I walk the dog? => when walk the dog
-Which days do I have guitar? => when guitar
 How long is my work block? => when work
 Am I free at 4? => free at 4
 When do I have a gap tomorrow? => free tomorrow
@@ -48,21 +47,28 @@ Remind me to water the plants at 7 => remind water the plants | at 7
 In 20 minutes tell me to stretch => remind stretch | in 20 minutes
 I finished my workout => done workout
 I've sent the email => done send the email
-Forget about the milk task => drop buy milk
+Forget about the milk task => delete buy milk
 Remember I don't take calls before 10 => remember I don't take calls before 10
-My name is Alex => remember My name is Alex
 What do you know about me? => facts
 How was my week? => summary week
 Did I keep my habits today? => summary today
 I get up at 6, work from 9 to 5 and go to bed at 11 => routine
-Add piano every Monday at 5 pm => add piano | every Monday | 5 pm
-Put reading in my routine from 9 to 10 at night => add reading | none | 9 to 10 at night
-Move lunch to 1:30 => move lunch | 1:30
-Take swimming out of my routine => remove swimming
+Add piano every Monday at 5 pm => add piano
+Move lunch to 1:30 => change lunch
+Do yoga on Thursday as well => change yoga
+Put yoga on every day => change yoga
+No yoga on Fridays => change yoga
+Yoga should end at 8 => change yoga
+Take swimming out of my routine => delete swimming
 What's the date? => time
 How can I focus better? => chat
-Hello! => chat
-Thanks => chat
+Why didn't you do that? => chat
+Can you hear me? => chat
+Assistant: Yoga from 7 PM to 8 PM on Tuesday. User: start it an hour earlier => change yoga
+Assistant: Yoga from 7 PM to 8 PM on Tuesday. User: cancel it => delete yoga
+Assistant: Saved: call Dad at 9 AM tomorrow. User: no, make it 10 => change call Dad
+Assistant: On Monday you have work. User: and on Sunday? => schedule sunday
+Assistant: What time is guitar? User: actually forget it => chat
 """
 
 # LINES is the number of times in the message, because a small model can otherwise repeat the table.

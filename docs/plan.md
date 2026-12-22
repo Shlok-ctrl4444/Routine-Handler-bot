@@ -43,7 +43,7 @@ Mic and text chat · push to talk at first · or type a message\
 Audio player · plays speech chunks · measures loudness\
 Speech to text · Moonshine, on CPU · typed text skips this\
 Context · date, schedule and · saved facts for · this question\
-Local model · Qwen3.5 2B, on CPU · short spoken replies · picks the tool\
+Local model · Qwen3.5 4B, on CPU · short spoken replies · picks the tool\
 Text to speech · Kokoro, on CPU · sentence by sentence\
 Memory (SQLite) · routine entered by the user, tasks, saved facts · habit log and past conversations\
 Routine skill · schedule and tasks, · reminders, · habit log\
@@ -80,7 +80,7 @@ Every choice below runs on Windows without an NVIDIA card. Versions and licences
 
 | Layer | Choice | Why | Fallback |
 | --- | --- | --- | --- |
-| Local model | [Qwen3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF), 4-bit, thinking off | Apache 2.0, supports tool calling, 1.3 GB download, 13.7 tokens per second here | Qwen3.5 4B: better answers, but 6.3 tokens per second and about 2.3 GB more memory |
+| Local model | [Qwen3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF), 4-bit, thinking off | Apache 2.0, follows a conversation far better than 2B, 2.7 GB download, about 3.4 GB of memory | Qwen3.5 2B: faster and about 2 GB less memory, but it misreads follow-ups |
 | Model runner | [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) server, Vulkan build | Ready-made for Windows. Run it on the CPU with 4 threads | The same build on the Intel GPU, which was slower here |
 | Speech to text | [Moonshine](https://github.com/moonshine-ai/moonshine) English | MIT, built for live streaming, Windows package | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), larger, 6.34% average word error rate |
 | Text to speech | [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) through [kokoro-onnx](https://pypi.org/project/kokoro-onnx/) | Apache 2.0, natural voice, 325 MB full-size file | Piper, usually faster but less natural |
@@ -239,7 +239,7 @@ Test the laptop first, including the finished character, then build the assistan
 
 1. **Measure the laptop (done).** Qwen3.5 4B and 2B, Moonshine, Kokoro and the character were timed separately and together.
    - The scripts and raw results are in the project’s GitHub repository.
-   - The 4B model needed 8 tokens per second and reached 6.3, so version 1 uses 2B.
+   - The 4B model needed 8 tokens per second and reached 6.3, so the first versions used 2B. The user switched to 4B on 22 December 2026, because 2B misread too many follow-up messages.
    - The character held 30 fps throughout, so the hair can stay as it is.
 2. **Text chat (done).** Build the FastAPI backend, WebSocket and a plain chat page with streaming replies and a stop button.
    - Done when a 10-message conversation works and a reload keeps the history.
@@ -285,11 +285,11 @@ assistant/
 
 ## Risks and open choices
 
-The slow first word is now the biggest risk. Memory is workable with the 2B model.
+The slow first word is now the biggest risk, and the 4B model adds about 2 seconds to answers it has to think about.
 
 | Risk | What to do |
 | --- | --- |
-| 2B answers are not good enough | Let Python do the planning, then try 4B again if a second 16 GB stick is added |
+| 4B is too slow or too large on some computers | Set `ASSISTANT_MODEL` to another model and rerun the question sets |
 | Slow first word | Recognise speech as it arrives, open with a short phrase, and compare Piper |
 | Local model picks the wrong tool | Keep to seven tools and test with 30 sample questions |
 | Wrong date or time in a reminder | Let Python work out the time, then have the assistant repeat it back |

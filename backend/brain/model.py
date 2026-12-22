@@ -1,6 +1,7 @@
 """Runs llama.cpp's server and streams replies from it."""
 import asyncio
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import AsyncIterator
@@ -9,7 +10,10 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "tools/llama/llama-server.exe"
-MODEL = ROOT / "models/Qwen3.5-2B-Q4_K_M.gguf"
+# Any chat model in GGUF format works. Check a new one with backend/tests/eval_routine.py.
+MODEL = ROOT / os.environ.get("ASSISTANT_MODEL", "models/Qwen3.5-4B-Q4_K_M.gguf")
+# Loads the model once (not a second copy next to the file) and keeps few old prompts: 3.4 GB instead of 5 GB.
+LOW_MEMORY = ["-lm", "none", "-cram", "0", "-ctxcp", "4"]
 
 
 class ModelError(Exception):
@@ -27,12 +31,12 @@ class LocalModel:
         if self.owned:
             for file in (SERVER, MODEL):
                 if not file.exists():
-                    raise ModelError(f"Missing {file.relative_to(ROOT)}. See the README for where to get it.")
-            # Phase 1 settings: processor only, 4 threads, thinking off.
+                    raise ModelError(f"Missing {file}. See the README for where to get it.")
+            # Settings from phase 1: processor only, 4 threads, thinking off.
             # Two slots, so picking an action and chatting each keep their own prompt ready.
             self.process = subprocess.Popen(
                 [str(SERVER), "-m", str(MODEL), "-c", "8192", "-np", "2", "-t", "4", "-ngl", "0", "--device", "none",
-                 "--host", "127.0.0.1", "--port", str(self.port), "--reasoning-budget", "0", "--jinja"],
+                 "--host", "127.0.0.1", "--port", str(self.port), "--reasoning-budget", "0", "--jinja", *LOW_MEMORY],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(240):
             if self.process and self.process.poll() is not None:

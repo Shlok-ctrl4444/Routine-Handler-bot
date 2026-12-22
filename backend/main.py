@@ -82,7 +82,7 @@ class Chat:
         """Yields the answer to the newest message: from the routine skill if it can, else from the model."""
         history, now = self.store.messages(conversation), datetime.now()
         previous = history[-2]["content"] if len(history) > 1 else ""
-        if answer := await self.skill.answer(history[-1]["content"], previous, now):
+        if answer := await self.skill.answer(history[-1]["content"], previous, now, history[:-1]):
             if answer.changed:
                 await self.show_routine()
             yield answer.text

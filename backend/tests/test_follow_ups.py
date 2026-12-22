@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from backend.skills.routine.skill import period
+from backend.skills.routine.skill import new_days, period
 from backend.tests.test_routine import NOW, ask, skill  # noqa: F401 (skill is a fixture)
 
 
@@ -153,3 +153,54 @@ def test_my_routine_is_read_not_invented(busy):
 def test_yes_and_another_question(busy):
     answers = talk(busy, ("delete get up", None), ("Yeah. Tell me about my class activity", None))
     assert answers[1].startswith("Saved. Class from 10 AM") and [i["activity"] for i in busy.data.items()] == ["class"]
+
+
+@pytest.mark.parametrize("words, old, days", [
+    ("add it for all other days too", "0", "0123456"), ("add tuesday also", "0", "01"), ("don't wake me up on sundays", "0123456", "012345"),
+    ("only on fridays from now on", "02", "4"), ("drop college on fridays", "01234", "0123"), ("tuesday instead of monday", "0", "1"),
+    ("every day except weekends", "0", "01234"), ("make it till 1", "024", "024"), ("not on weekends though", "0123456", "01234")])
+def test_new_days(words, old, days):
+    assert new_days(words, old) == days
+
+
+@pytest.mark.parametrize("message, start, end", [
+    ("make it till 1", "10:00", "13:00"), ("push it back by an hour", "11:00", "13:00"), ("15 minutes earlier", "09:45", "11:45"),
+    ("shift it to 11", "11:00", "13:00"), ("same time as gym", "19:00", "20:00"), ("right after gym", "20:00", None), ("on fridays too", "10:00", "12:00")])
+def test_a_new_time_is_worked_out_in_python(talker, message, start, end):
+    talker.data.replace([{"activity": "class", "days": "0", "start": "10:00", "end": "12:00"},
+                         {"activity": "gym", "days": "2", "start": "19:00", "end": "20:00"}], NOW.date())
+    ask(talker, message, "change class")
+    changed = next(i for i in talker.draft if i["activity"] == "class")
+    assert (changed["start"], changed["end"]) == (start, end)
+
+
+def test_no_corrects_the_last_reminder(talker):
+    talk(talker, ("wake me up in 10 minutes", "remind wake me up | in 10 minutes"), ("no wake me up at 6:40 pm", "remind wake me up | 6:40 pm"))
+    assert [t["time"] for t in talker.data.tasks()] == ["18:40"]
+
+
+def test_the_other_one(busy):
+    talk(busy, ("delete wake me up at 6:40 pm", None), ("the other one too", "delete wake me up"))
+    assert busy.data.tasks() == [] and len(busy.data.items()) == 2
+
+
+def test_a_day_the_model_left_out_is_kept(talker):
+    assert ask(talker, "don't let me forget to pay the bill tomorrow at 10", "remind pay the bill | at 10").startswith("Saved: pay the bill at 10 AM tomorrow")
+
+
+@pytest.mark.parametrize("message, line, start", [
+    ("i sleep at 11", "remember i sleep at 11", "23:00"), ("add guitar on saturdays at 5", "add guitar", "17:00"),
+    ("add a run every day at 5", "add run", "05:00"), ("add guitar on saturdays at 5 am", "add guitar", "05:00"), ("i wake up at 6", "routine", "06:00")])
+def test_likely_time_of_day(talker, message, line, start):
+    ask(talker, message, line)
+    assert [i["start"] for i in talker.draft] == [start]
+
+
+def test_a_question_changes_nothing(busy):
+    assert ask(busy, "Do I have class on Thursday?", "change class").startswith("Class from 10 AM to 12 PM on Monday")
+    assert busy.draft is None
+
+
+def test_the_same_for_other_days_skips_what_is_daily(busy):
+    answers = talk(busy, ("what about monday", "schedule monday"), ("add the same for other days too", "add get up"))
+    assert answers[1] == "I'll change that to class from 10 AM to 12 PM every day. Shall I save it?"

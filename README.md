@@ -18,7 +18,7 @@ Set up once:
 
 1. With Python 3.11, run `py -3.11 -m venv .venv`, then `.venv\Scripts\pip install -r backend\requirements.txt`.
 2. Unzip the [llama.cpp b13602 Windows Vulkan build](https://github.com/ggml-org/llama.cpp/releases/tag/b13602) into `tools/llama/`.
-3. Put `Qwen3.5-2B-Q4_K_M.gguf` from [Unsloth's Hugging Face page](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) in `models/`.
+3. Put `Qwen3.5-4B-Q4_K_M.gguf` from [Unsloth's Hugging Face page](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) in `models/`. To try another model, set `ASSISTANT_MODEL` to its file, for example `models/Qwen3.5-2B-Q4_K_M.gguf`, and check it with the tests below.
 
 Then double-click `Start-Assistant.cmd`. The first start also builds the page, which needs Node. The chat opens at http://127.0.0.1:8780, and closing the window stops it. Chats are saved in `data/assistant.db` on this computer only.
 
@@ -36,17 +36,18 @@ Describe a usual day with times to set up your routine, then check the table and
 - "Remind me to call home at 7", "I need to buy milk tomorrow", "I finished my workout"
 - "Move lunch to 1:30", "Add piano every Monday at 5 pm", "How was my week?"
 - "Remember I don't take calls before 10"
+- Follow-ups: "Add it on Tuesday too", "Push it back an hour", "Same time as gym", "Skip it on Fridays", "Remove the other one"
 - "Remind me to take my vitamins every day at 9 pm", "Remind me about gym"
 
 **Google Calendar (optional):** paste your calendar's "Secret address in iCal format" on the My routine page. Your events then appear in your day, free time, reminders and briefings. The assistant reads the calendar every 10 minutes and never changes it. The address works like a password, so it is kept only in the local database (unencrypted) and sent only to Google. Recent changes can take a while to show, because Google decides when the address updates.
 
 Reminders, a morning briefing and an evening check-in are spoken in the trial and shown in the chat. Turn them on, and allow pop-up notifications, on the My routine page. They work while the assistant is running and its page is open. A one-time reminder missed while it was closed is given when you open it again; a routine activity is only announced up to 15 minutes late.
 
-The model only picks the action and copies your words. Python in [backend/skills/routine/](backend/skills/routine/) does the dates, the schedule and the wording. Changes to the routine wait for your yes, and the My routine page shows everything saved.
+The model sees what is saved and the last few messages, and only picks the action and the item. Python in [backend/skills/routine/](backend/skills/routine/) works out the days and times, and writes the answer. Changes to the routine wait for your yes, and the My routine page shows everything saved.
 
 ## Tests
 
-To check the real model on 77 sample questions, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh`.
+To check the real model on 179 sample messages, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh` and with `--context`, which tests whole conversations.
 
 Run the other tests with `.venv\Scripts\python -m pytest backend`. To work on the page, run the assistant and then `npm run dev` in `frontend`.
 

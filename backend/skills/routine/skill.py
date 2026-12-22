@@ -7,7 +7,7 @@ from backend.skills.routine import instructions, reminders
 from backend.skills.routine.calendar import DAYS_AHEAD
 from backend.skills.routine.data import Routine
 from backend.skills.routine.describe import describe_day, from_model, lasting
-from backend.skills.routine.times import (DAY, MONTHS, clocks, day_part, days, find_day, join, label, minutes, say_day, say_days, say_time,
+from backend.skills.routine.times import (DAY, DAYS, MONTHS, clocks, day_part, days, find_day, join, label, minutes, say_day, say_days, say_time,
                                           say_wait, shift, span, when)
 
 YES = re.compile(r"\b(yes|yeah|yep|yup|sure|ok|okay|save|correct|confirm|perfect|looks good|that's right|go ahead)\b", re.I)
@@ -56,6 +56,10 @@ class RoutineSkill:
         self.data, self.model = data, model
         self.draft: list[dict] | None = None  # a changed table waiting for the user's yes
         self.asked: Asked | None = None
+        self.history: list[dict] = []
+        self.last_task: int | None = None  # saved most recently, so "no, at 6" can correct it
+        self.topic: tuple[str, datetime] | None = None  # the item talked about last, for "push it back an hour"
+        self.last_deleted = ""  # so "the other one too" is understood
 
     # What the page and the chat model need to know
     def state(self, now: datetime) -> dict:
@@ -77,8 +81,9 @@ class RoutineSkill:
         return "\n".join(lines)
 
     # Answering
-    async def answer(self, message: str, previous: str, now: datetime) -> Answer | None:
-        """None means the message is ordinary conversation."""
+    async def answer(self, message: str, previous: str, now: datetime, history: list[dict] | None = None) -> Answer | None:
+        """None means the message is ordinary conversation. history holds the messages before this one."""
+        self.history = history if history is not None else [{"role": "assistant", "content": previous}] if previous else []
         try:
             return await self._answer(message, previous, now)
         except ValueError:
@@ -92,8 +97,7 @@ class RoutineSkill:
         return await self.model.complete(
             # The instructions never change, so the model server only reads them once.
             [{"role": "system", "content": instructions.PICK},
-             {"role": "user", "content": f"In their routine: {self._names()}\nPrevious answer: {previous[:200] or 'none'}\n"
-                                         f"Message: {message[:1500]}"}],
+             {"role": "user", "content": self._context() + f"User: {message[:1500]} =>"}],
             instructions.ACTION_GRAMMAR, 60)
 
     def _follow_up(self, message: str, previous: str, now: datetime) -> Answer | None:
@@ -122,6 +126,8 @@ class RoutineSkill:
             return self._once(text, day or asked.day, clock, asked.action, now) if text else None
         if clock is None and NO_TIME.search(reply) and asked.action in ("once", "remind"):
             return self._once(asked.text, day or asked.day, None, "task", now)
+        if asked.action == "add" and (found := self._borrowed(reply, asked.text)):
+            return self._add_item(asked.text, f"{asked.message} {reply}", found)
         if clock is None and day is None:
             return Answer(f"Okay, I left out {asked.text}.") if NO.search(reply) and len(reply.split()) <= 4 else None
         if asked.action in ("once", "remind"):
@@ -131,7 +137,7 @@ class RoutineSkill:
         if clock is None:
             return None
         if asked.action == "add":
-            return self._do_add([asked.text, asked.days, reply], f"{asked.message} {reply}", now)
+            return self._do_add([asked.text, "", ""], f"{asked.message} {reply}", now)
         return self._do_move([asked.text, reply, ""], reply, now)
 
     def _ask(self, question: str, action: str, text: str, now: datetime, day: date | None = None, message="", days="") -> Answer:
@@ -152,7 +158,11 @@ class RoutineSkill:
         if clock and action != "task" and datetime.combine(day, clock) <= now:
             return self._ask(f"{capital(say_time(clock))}{name} has already passed. When should I remind you?", action, text, now)
         task = {"text": text, "day": day and day.isoformat(), "time": clock and clock.strftime("%H:%M")}
-        self.data.add_task(text, day, task["time"], action != "task")
+        for t in self.data.tasks():
+            if (day or clock) and not t["day"] and not t["time"] and name_words(t["text"]) == name_words(text):
+                self.data.delete_task(t["id"])  # the same thing, now with a time
+        self.topic = text, now
+        self.last_task = self.data.add_task(text, day, task["time"], action != "task")
         if action != "task":
             return Answer(f"Saved: {self._say_task(task, now)}. I'll remind you as long as the assistant is open.", True)
         return Answer(f"Added to your tasks: {self._say_task(task, now)}.", True)
@@ -177,15 +187,28 @@ class RoutineSkill:
                 self.save(self.draft, now)
                 return Answer("Saved. " + ("You can ask me about your day any time." if any(i["remind"] for i in self.data.items())
                                           else "On the My routine page you can turn on reminders and daily briefings."), True)
+        if self.draft is None and re.fullmatch(r"(yes|yeah|yep|ok|okay|sure|no|nope|nah)( (save (it|that)|please|thanks|thank you))?[ .!]*", message.strip(), re.I):
+            return None  # nothing is waiting for a yes or no
         line = self._obvious(message) or await self._pick(message, previous)
         message = re.sub(r"\b(add|create|make|put|set|book|schedule) one\b(?! ?(am|pm|o'clock))", r"\1 it", message, flags=re.I)  # not 1 o'clock
         action, _, rest = line.strip().partition(" ")
         parts = [p.strip() for p in rest.split("|")]
         parts = ["" if p.lower() == "none" else p for p in parts] + ["", "", ""]
+        if action == "chat" and DELETE.match(message.strip()):
+            action = "delete"
+        if action == "remember" and clocks(message) and not re.search(r"\b(remember|not|never|don'?t|before|after|prefer|like|usually)\b", message, re.I):
+            action = "routine"  # "I sleep at 11" belongs in the routine
+        if action in ("add", "change", "delete") and re.match(r"\s*(do i|did i|have i|is|are|am i|does|when|what|which|how)\b", message, re.I):
+            # A question never changes anything.
+            action = "when" if find(self._clean(parts[0]), self.data.items(), "activity") else "schedule"
         if action == "routine":
             return await self._read_routine(message, now)
         if action == "task" and re.search(r"\bremind me\b|\bdon't let me forget\b", message, re.I):
             action = "remind"
+        if action in ("add", "task", "remind"):
+            parts[0] = self._clean(parts[0])
+        if action == "remind" and not re.search(r"\b(remind|wake|tell|alert|notify|forget|alarm|ping)", message, re.I):
+            action = "add" if self._borrowed(message, parts[0]) or REGULAR.search(message) else "task"
         if action == "add" and not clocks(message) and re.search(r"\b(list|tasks?|to-?do)\b", message, re.I):
             action, parts = "task", [parts[0], parts[1], ""]
         if action in ("add", "task", "remind") and IT.fullmatch(parts[0]):
@@ -193,13 +216,18 @@ class RoutineSkill:
             return self._once(parts[0], day, clock, "once" if action == "add" else action, now)
         if action == "add" and not REGULAR.search(message) and not re.search(rf"\b{DAY}\b", message, re.I) and find_day(message, now)[0]:
             return self._once(parts[0], *when(message, now), "once", now)  # "tomorrow" is one day, not a routine
+        if action in ("task", "remind") and re.match(r"\s*(no|nope|actually|sorry|i meant|i said)\b", message, re.I):
+            if old := next((t for t in self.data.tasks() if t["id"] == self.last_task and find(parts[0], [t], "text")), None):
+                return self._change_task(old, message, now)  # a correction, not a second one
         method = getattr(self, f"_do_{action}", None)
         return method(parts, message, now) if method else None
 
     def _obvious(self, message: str) -> str | None:
         """Messages whose form settles the action, so the model cannot get them wrong."""
         s = message.strip()
-        if DELETE.match(s):
+        if re.fullmatch(r"(help|(so )?what (all |else )?(can|do) (you|u) do( for me)?)[ ?.!]*", s, re.I):
+            return "help"
+        if DELETE.match(s) and (clocks(s) or _delete_subject(s)):
             return f"delete {s.replace('|', ' ')}"
         if re.fullmatch(r"(?:please )?(?:what'?s|what is|what do you have in|tell me|show(?: me)?|read(?: me)?|list|see) (?:about )?my "
                         r"(?:whole |full |entire |daily |weekly |current )?routine[?.! ]*", s, re.I):
@@ -272,8 +300,14 @@ class RoutineSkill:
         reminders.skip_past(self.data, now, before)
         self.draft = None
 
-    def _names(self) -> str:
-        return ", ".join(dict.fromkeys(i["activity"] for i in self.data.items())) or "nothing yet"
+    def _context(self) -> str:
+        """What is saved and what was just said. What changes least comes first, so the model server can reuse its work."""
+        now = datetime.now()
+        lines = ["Saved: " + ("; ".join(describe(i) for i in self._table()) or "nothing yet")]
+        if tasks := self.data.tasks():
+            lines.append("Tasks and reminders: " + "; ".join(self._say_task(t, now) for t in tasks[:15]))
+        lines += [f"{'User' if m['role'] == 'user' else 'Assistant'}: {' '.join(m['content'].split())[:140]}" for m in self.history[-4:]]
+        return "\n".join(lines) + "\n"
 
     async def _read_routine(self, message: str, now: datetime) -> Answer | None:
         if not clocks(message):  # nothing to read, and the model would invent a routine
@@ -281,6 +315,8 @@ class RoutineSkill:
         items = describe_day(message) or await self._ask_for_table(message)
         if not items:
             return Answer("I couldn't find any times in that. " + NO_ROUTINE.split(". ", 1)[1])
+        if len(items) == 1:
+            items[0]["start"], items[0]["end"] = likely(items[0]["activity"], message, items[0]["start"], items[0]["end"])
         current = self.data.items()
         for item in items:  # the same activity again is a correction, not a second entry
             current = [c for c in current if c["activity"].lower() != item["activity"].lower()]
@@ -375,6 +411,7 @@ class RoutineSkill:
     def _do_when(self, parts, message, now):
         items = find(parts[0], self.data.items(), "activity")
         if items:
+            self.topic = items[0]["activity"], now
             return Answer(" ".join(f"{describe(i)}{length(i)}." for i in items))
         if tasks := find(parts[0], self.data.tasks(), "text"):
             return Answer(" ".join(f"{self._say_task(t, now)}." for t in tasks))
@@ -434,8 +471,11 @@ class RoutineSkill:
         day, clock = when(words, now) if words else (None, None)
         if when(message, now)[0] is None:  # the model made the day up
             day = None
+        elif words and find_day(words, now)[0] is None and (said := find_day(message, now)[0]):  # or left it out
+            day, clock = when(f"{words} on {said.day} {said:%B}", now)
         day = day or find_day(message, now)[0]
-        if remind and not clocks(message) and find_day(message, now)[0] is None and clock is None and (items := find(text, self.data.items(), "activity")):
+        if remind and not clocks(message) and find_day(message, now)[0] is None and clock is None and (
+                items := [i for i in find(text, self.data.items(), "activity") if closeness(text, i["activity"]) > 0.5]):
             return self._remind_of(items[0], now)
         return self._once(text, day, clock, "remind" if remind else "task", now)
 
@@ -491,6 +531,8 @@ class RoutineSkill:
         return Answer(f"I removed {tasks[0]['text']} from your tasks.", True)
 
     def _do_remember(self, parts, message, now):
+        if not name_words(parts[0]) <= name_words(message):  # keep the user's own words
+            parts = [message]
         self.data.add_fact(parts[0])
         return Answer(f"I'll remember that: {parts[0].rstrip('.')}.", True)
 
@@ -499,14 +541,129 @@ class RoutineSkill:
         return self.draft if self.draft is not None else self.data.items()
 
     def _do_add(self, parts, message, now):
-        found = span(trusted(parts[2], message), day_part(message))
+        name, words = self._clean(parts[0]), _without_length(trusted(parts[2], message) or message)
+        found = span(words, day_part(f"{words} {message}")) or self._borrowed(message, name)
+        same = [i for i in self._table() if name_words(i["activity"]) == name_words(name)]
+        if same and found in (None, (same[0]["start"], same[0]["end"])) and days_said(message)[0] and same[0]["days"] == "0123456" and self.history:
+            # "the same on all days" after an answer that listed several: the one that isn't daily yet
+            others = [i for i in self._table() if i["days"] != "0123456" and i["activity"].lower() in self.history[-1]["content"].lower()]
+            if len(others) == 1:
+                same, found = others, None
+        if same and (not found or found[0] == same[0]["start"]):  # "add class on Tuesday too"
+            return self._change_item(same[0], message, now, adding=True)
         if not found:
             return self._ask(f"What time is {parts[0]}?", "add", parts[0], now, message=message, days=parts[1])
-        start, end = found
+        return self._add_item(name, message, found)
+
+    def _add_item(self, name: str, message: str, found: tuple[str, str | None]) -> Answer:
+        start, end = likely(name, message, *found)
+        self.topic = name, datetime.now()
         if end is None and (length := lasting(message)):
             end = shift(start, length)
-        item = {"id": None, "activity": capital(parts[0]), "days": days(parts[1]), "start": start, "end": end}
+        everyday, named, left_out = days_said(message)
+        on = (set("0123456") if everyday or not named else named) - left_out
+        item = {"id": None, "activity": capital(name), "days": "".join(sorted(on)) or "0123456", "start": start, "end": end}
         return self._propose(self._table() + [item], f"I'll add {describe(item, False)}. Shall I save it?")
+
+    def _do_change(self, parts, message, now):
+        """The model only names the item. The new days and time come from the user's words."""
+        name = self._clean(parts[0])
+        if self.topic and now - self.topic[1] < timedelta(minutes=10) and not name_words(name) & name_words(message):
+            name = self.topic[0]  # "skip Wednesdays" is about what was discussed, whatever the model guessed
+        items, tasks = find(name, self._table(), "activity"), find(name, self.data.tasks(), "text")
+        tasks.sort(key=lambda t: t["id"] == self.last_task)
+        if tasks and (not items or closeness(name, tasks[0]["text"]) > closeness(name, items[0]["activity"])
+                      or tasks[-1]["id"] == self.last_task and self.history and "Saved: " + tasks[-1]["text"] in self.history[-1]["content"]):
+            return self._change_task(tasks[-1], message, now)
+        if not items:
+            return Answer(f"I don't see {name} in your routine or tasks.")
+        return self._change_item(items[0], message, now)
+
+    def _change_item(self, old: dict, message: str, now: datetime, adding: bool = False) -> Answer:
+        self.topic = old["activity"], now
+        new = {**old, "days": new_days(message, old["days"], adding)}
+        if not new["days"]:
+            return self._propose([i for i in self._table() if i is not old and i != old],
+                                 f"I'll take {describe(old, False)} out of your routine. Shall I save that?")
+        if span_ := self._new_span(message, old):
+            new["start"], new["end"] = span_
+        if new == old:
+            if adding:
+                return Answer(f"{describe(old)} is already in your routine.")
+            return self._ask(f"What should I change about {label(old)}? Tell me the new days or time.", "move", old["activity"], now)
+        return self._propose([new if i == old else i for i in self._table()], f"I'll change that to {describe(new, False)}. Shall I save it?")
+
+    def _change_task(self, old: dict, message: str, now: datetime) -> Answer:
+        day, rest = find_day(message, now)
+        if re.search(r"\bin (half an?|an?|\d+) ?(min|hour|hr)", rest):
+            day, clock = when(message, now)
+        else:
+            found = self._new_span(rest, {"activity": old["text"], "start": old["time"], "end": None})
+            clock = time.fromisoformat(found[0]) if found else old["time"] and time.fromisoformat(old["time"])
+            day = day or old["day"] and date.fromisoformat(old["day"]) or (now.date() if clock else None)
+        if (day and day.isoformat(), clock and clock.strftime("%H:%M")) == (old["day"], old["time"]):
+            return Answer(f"What should the new day or time be for {old['text']}?")
+        answer = self._once(old["text"], day, clock, "remind" if old["remind"] or (clock and not old["time"]) else "task", now)
+        if answer.changed:
+            self.data.delete_task(old["id"])
+        return answer
+
+    def _new_span(self, message: str, old: dict) -> tuple[str, str | None] | None:
+        """A new start and end from the user's words, or None when they say nothing about time."""
+        start, end, length_said = old["start"], old["end"], amount(message)
+        long = (minutes(end) - minutes(start)) % 1440 if start and end else 0
+        moved = re.search(r"\b(later|late|delay|(?:push|move|put|shift)\b.*\bback|earlier|early|sooner|forward)\b", message, re.I)
+        if start and length_said and moved:
+            by = -length_said if moved[1].lower() in ("earlier", "early", "sooner", "forward") else length_said
+            return shift(start, by), end and shift(end, by)
+        if found := self._borrowed(message, old["activity"]):
+            return found if found[0] != start else None
+        words = _without_length(message)
+        said = clocks(words)
+        if not said:
+            return (start, shift(start, length_said)) if start and length_said else None
+        if start and len(said) == 1 and re.search(r"\b(till|until|til|upto|up to|ends?|finish(es)?|over by)\b", words, re.I):
+            return start, span(f"{say_time(start)} to {words}")[1]
+        found = span(words, day_part(words), near=start)
+        return found if found[1] or not long else (found[0], shift(found[0], long))
+
+    def _clean(self, name: str) -> str:
+        """The activity alone, when the model copied its days or time too: "swimming on Saturday" is swimming."""
+        s = re.sub(rf"\b(on |every |each )*({DAY}|every ?day|daily|weekdays?|weekends?|all (the )?other days)\b", " ", name, flags=re.I)
+        s = re.sub(r"\b(today|tonight|tomorrow( (morning|afternoon|evening|night))?)\b", " ", _without_length(s), flags=re.I)
+        # Only numbers that are clearly times: "buy 2 apples" keeps its 2.
+        clock = r"\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|o'clock)?"
+        s = re.sub(rf"\b(at|by|around|from) {clock}( ?(to|till|until|-) ?{clock})?(?=\W|$)|\b\d{{1,2}}([:.]\d{{2}})?\s*(am|pm)\b|\b\d{{1,2}}:\d{{2}}\b"
+                   r"|\bat (noon|midnight)\b", " ", s, flags=re.I)
+        if (m := re.search(r"^(.+?)\b(?:right |just )?(?:before|after)\b (.+)", s, re.I)) and find(m[2], self._table(), "activity"):
+            s = m[1]
+        s = re.sub(r"( ?\b(on|at|from|to|for|and|every|each|in)\b)+$", "", s.strip(" ,.;"), flags=re.I).strip()
+        return s or name
+
+    def _borrowed(self, words: str, name: str) -> tuple[str, str | None] | None:
+        """A time told through another activity: "same as gym", "same as on Monday", "after lunch for an hour"."""
+        table = self._table()
+        if m := re.search(r"\bsame(?: time)?(?: as| like)?\b(.*)", words, re.I | re.S):
+            other = _without_time(re.sub(r"\b(on|time|for|days?|other|too|also|all|the|it)\b", " ", m[1], flags=re.I))
+            rows = find(other, table, "activity") if other else []
+            rows = rows or [i for i in table if name_words(i["activity"]) == name_words(name)]
+            return (rows[0]["start"], rows[0]["end"]) if rows else None
+        if clocks(_without_length(words)):
+            return None
+        if m := re.search(r"\b(after|before)\b (.+)", words, re.I | re.S):
+            rows = [i for i in find(re.sub(r"\bfor\b.*", "", m[2]), table, "activity") if name_words(i["activity"]) != name_words(name)]
+            length_said = amount(words)
+            if rows and m[1].lower() == "after":
+                start = rows[0]["end"] or rows[0]["start"]
+                return start, shift(start, length_said) if length_said else None
+            if rows and length_said:
+                return shift(rows[0]["start"], -length_said), rows[0]["start"]
+        return None
+
+    def _do_help(self, parts, message, now):
+        return Answer("I keep your daily routine, tasks and reminders. You can say \"add gym on weekdays at 6 pm\", \"move class to 11\", "
+                      "\"remind me to call Mum at 7\", \"what's my day?\" or \"am I free at 5?\". I say reminders out loud while I'm open, "
+                      "and I can read your Google Calendar if you connect it.")
 
     def _do_move(self, parts, message, now):
         table = self._table()
@@ -545,8 +702,12 @@ class RoutineSkill:
         elif re.search(r"\b(routine|activity)\b", message, re.I):
             rows = [r for r in rows if "item" in r]
         said = clocks(message) if re.search(r"\d:\d\d|\d ?[ap]\.? ?m\b|\bat (\d|noon|midnight|half|quarter)", message, re.I) else []
-        subject = " ".join(DELETE_FILLER.sub(" ", _without_time(message)).split())
-        subject = re.sub(r"^((and|the|my|at|for|in|to|on)\b ?)+|( ?\b(and|the|my|at|for|in|to|on))+$", "", subject, flags=re.I)
+        subject = _delete_subject(message) if DELETE.match(message.strip()) else ""
+        if re.search(r"\bother (one|1)\b|\bthe other\b", message, re.I) and self.last_deleted:
+            subject, same = self.last_deleted, [r for r in rows if r["name"] == self.last_deleted]
+            rows = [r for r in same if "task" in r] or same
+        elif not subject and not said:
+            subject = _without_time(parts[0]) if parts else ""  # the model's reading of "it"
         if not said and not subject:
             return Answer("Which one should I remove? Tell me its name or its time.")
         found = rows
@@ -563,6 +724,10 @@ class RoutineSkill:
             self.asked = Asked("delete", subject, None, now, message)
             return Answer(f"Which one: {self._say_rows(found, now, ' or ')}? You can also say all of them.")
         tasks, items = [r["task"] for r in found if "task" in r], [r["item"] for r in found if "item" in r]
+        _, on, left_out = days_said(message)
+        if len(items) == 1 and not tasks and (on | left_out) and not said:  # "remove gym on Fridays" keeps the other days
+            return self._change_item(items[0], f"not on {join([DAYS[int(d)] for d in sorted(on | left_out)])}", now)
+        self.last_deleted = found[0]["name"]
         for t in tasks:
             self.data.delete_task(t["id"])
         text = f"I removed {join([self._say_task(t, now) for t in tasks])} from your tasks." if tasks else ""
@@ -683,6 +848,58 @@ def length(i: dict) -> str:
     return f", so {say_wait((minutes(i['end']) - minutes(i['start'])) % 1440)}" if i["end"] else ""
 
 
+def _delete_subject(message: str) -> str:
+    subject = " ".join(DELETE_FILLER.sub(" ", _without_time(message)).split())
+    return re.sub(r"^((and|the|my|at|for|in|to|on)\b ?)+|( ?\b(and|the|my|at|for|in|to|on))+$", "", subject, flags=re.I)
+
+
+def likely(name: str, message: str, start: str, end: str | None) -> tuple[str, str | None]:
+    """Moves a bare "11" for sleeping, or "5" for guitar, from the morning to the evening. "5 am" stays."""
+    h = int(start[:2])
+    late = re.search(r"\b(sleep|bed|bedtime|dinner|supper)\b", name, re.I) and 6 <= h <= 11
+    five = h == 5 and not re.search(r"\b(wake|get|up|run|jog|walk|gym|yoga|pray|prayer|swim|workout|exercise|meditat\w*|study)\b", name, re.I)
+    if (late or five) and not day_part(message) and not re.search(r"\d ?a\.?m\b|\b0\d:", message, re.I):
+        return shift(start, 720), end and shift(end, 720)
+    return start, end
+
+
+def amount(words: str) -> int | None:
+    """Minutes in "half an hour", "90 minutes" or "an hour and a half", or None."""
+    for part in re.finditer(r"\b(half an|an?|\d+|one|two|three|four)( and a half)?[ -]?(hours?|hrs?|minutes?|mins?)\b( and a half)?", words.lower()):
+        count = {"half an": 0.5, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4}.get(part[1]) or int(part[1])
+        return round((count + (0.5 if part[2] or part[4] else 0)) * (60 if part[3][0] == "h" else 1)) or None
+    return None
+
+
+def _without_length(words: str) -> str:
+    """Without "for 2 hours", whose number is not a clock time."""
+    return re.sub(r"\b(for |by )?(\d+|an?|half an?|one|two|three)( and a half)?[ -]?(hours?|hrs?|minutes?|mins?)\b( long)?", " ", words, flags=re.I)
+
+
+def days_said(words: str) -> tuple[bool, set[str], set[str]]:
+    """Whether every day is meant, the days named, and the days left out: "every day except Sunday"."""
+    def named(s): return set(days(s)) if re.search(rf"\b({DAY}|weekdays?|weekends?|working days?)\b", s, re.I) else set()
+    s = words.lower().replace("’", "'")
+    everyday = bool(re.search(r"\b(every ?day|daily|each day|all days|all (the )?(other|remaining) days|(the )?other days|rest of the (week|days)|"
+                              r"(whole|entire) week|all week)\b", s))
+    m = re.search(r"\b(don'?t|do not|not|no|skip|except|excluding|without|instead of|but not|stop|apart from|drop|remove|cancel)\b(?!,)(.*)", s, re.S)
+    if m and named(m[2]):
+        return everyday, named(s[:m.start()]), named(m[2])
+    return everyday, named(s), set()
+
+
+def new_days(words: str, old: str, adding: bool = False) -> str:
+    everyday, named, left_out = days_said(words)
+    if everyday:
+        on = set("0123456")
+    elif not named or (not re.search(r"\b(only|just)\b", words, re.I)
+                       and (adding or left_out or re.search(r"\b(also|too|as well|add|plus|put|and on)\b", words, re.I))):
+        on = set(old) | named
+    else:
+        on = named
+    return "".join(sorted(on - left_out))
+
+
 def same_time(clock: str, said: tuple[int, int, bool]) -> bool:
     h, m, sure = said
     return minutes(clock) == h * 60 + m or (not sure and minutes(clock) % 720 == (h % 12) * 60 + m)
@@ -696,10 +913,13 @@ def stem(word: str) -> str:
     return re.sub(r"(ing|ed|es|s|e)$", "", word) if len(word) > 3 else word
 
 
+def closeness(a: str, b: str) -> float:
+    return len(name_words(a) & name_words(b)) / len(name_words(a) | name_words(b))
+
+
 def find(name: str, rows: list[dict], key: str) -> list[dict]:
     """Rows whose name shares the most words with name. Empty when nothing matches."""
-    wanted = name_words(name)
-    scored = [(len(wanted & name_words(r[key])) / len(wanted | name_words(r[key])), r) for r in rows]
+    scored = [(closeness(name, r[key]), r) for r in rows]
     best = max((s for s, _ in scored), default=0)
     return [r for s, r in scored if s == best] if best else []
 

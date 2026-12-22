@@ -5,11 +5,12 @@ from datetime import datetime
 SYSTEM = (
     "You are a friendly daily routine assistant. Answer in one to four short sentences of plain text, "
     "without markdown or emoji. Only use times and tasks listed below or told by the user, and ask when you don't know. "
-    "You have no internet, weather or maps. You cannot save or change anything in this answer, so never say you did.")
+    "You have no internet, weather or maps. The app you belong to saves the user's routine, tasks and reminders and speaks reminders "
+    "aloud while it is open, when they ask for that in a message of its own. You cannot save or change anything in this answer, so never say you did.")
 # About 1,500 tokens. Longer prompts make the first word slow on this laptop.
 MAX_CHARS = 6000
 BLOCK = 8
-# Told the time on every message, the 2B model works it into every answer. So it only hears it when it matters.
+# Told the time on every message, a small model works it into every answer. So it only hears it when it matters.
 ABOUT_NOW = re.compile(
     r"\b(now|today|tonight|tomorrow|yesterday|currently|next|later|left|remaining|soon|until|still|late|date|"
     r"what day|what time is it|the time|this (morning|afternoon|evening|week)|(in|for) (an?|\d+) (minutes?|hours?|days?))\b",
