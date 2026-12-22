@@ -106,3 +106,50 @@ def test_events_further_ahead(talker):
     ("in 2027", (2027, 1, 1), (2027, 12, 31))])
 def test_period(words, first, last):
     assert period(words, NOW.date())[:2] == (date(*first), date(*last))
+
+
+@pytest.fixture
+def busy(talker):
+    talker.data.replace([{"activity": "Get up", "days": "0123456", "start": "06:30", "end": None},
+                         {"activity": "class", "days": "0", "start": "10:00", "end": "12:00"}], NOW.date())
+    for clock in ("18:40", "18:50"):
+        talker.data.add_task("wake me up", NOW.date(), clock, True)
+    return talker
+
+
+@pytest.mark.parametrize("message, left", [
+    ("Delete the 6:40 pm and 6:50 pm time.", []), ("I said remove the wake me up task which is at 6:40 pm and 6:50 pm", []),
+    ("Why is still there wake me up at 6:50 pm remove that", ["18:40"]), ("delete both wake me up reminders", []),
+    ("remove wake me up at 9 pm", ["18:40", "18:50"]), ("delete dinner at 6:40 pm", ["18:40", "18:50"]), ("remove that", ["18:40", "18:50"])])
+def test_deleting_only_what_was_named(busy, message, left):
+    ask(busy, message)
+    assert [t["time"] for t in busy.data.tasks()] == left and busy.draft is None and len(busy.data.items()) == 2
+
+
+def test_it_asks_which_one(busy):
+    answers = talk(busy, ("remove wake me up", None), ("6:50", None))
+    assert answers[0].startswith("Which one: wake me up at 6:40 PM today or wake me up at 6:50 PM today?")
+    assert [t["time"] for t in busy.data.tasks()] == ["18:40"] and "6:50 PM" in answers[1]
+
+
+def test_removing_from_the_routine_waits_for_a_yes(busy):
+    assert "take get up at 6:30 AM every day out" in ask(busy, "delete get up from my routine")
+    assert len(busy.data.items()) == 2
+    ask(busy, "I said remove the 6:40 pm one")
+    assert busy.draft is None  # the wrong offer is gone
+
+
+@pytest.mark.parametrize("message", ["class?", "Tell me about my class activity", "Yeah. Tell me about my class activity", "what about class"])
+def test_asking_about_one_activity(busy, message):
+    assert ask(busy, message) == "Class from 10 AM to 12 PM on Monday, so 2 hours."
+
+
+def test_my_routine_is_read_not_invented(busy):
+    for line in ("list", "routine"):
+        assert ask(busy, "Tell me my routine", line) == "Your routine: get up at 6:30 AM every day and class from 10 AM to 12 PM on Monday."
+    assert ask(busy, "so what is the routine like", "routine").startswith("Your routine:") and busy.draft is None
+
+
+def test_yes_and_another_question(busy):
+    answers = talk(busy, ("delete get up", None), ("Yeah. Tell me about my class activity", None))
+    assert answers[1].startswith("Saved. Class from 10 AM") and [i["activity"] for i in busy.data.items()] == ["class"]

@@ -17,6 +17,12 @@ REGULAR = re.compile(r"\b(every|each|daily|weekdays|weekends|(mon|tues|wednes|th
 IT = re.compile(r"(it|that|this|one|them|those|event|an event|a reminder|a task|something)?", re.I)
 QUESTION_OR_ORDER = re.compile(r"(what|whats|when|which|who|how|why|where|am i|do i|did|is|are|can|could|add|put|create|move|change|delete|remove|"
                                r"remember|remind me (to|about)|show|tell|list|call me|my name|i (finished|did|have done))\b", re.I)
+AGREED = re.compile(r"(?:yes|yeah|yep|yup|sure|ok|okay|correct|perfect)\b[\s,.!]*(?:and |please |now )*(.+)", re.I | re.S)
+DELETE = re.compile(r"(?:(?:no|please|i said|i meant|i told you to|can you|could you|now|and|just|why\b.{0,80}?)[\s,.!?]*)*"
+                    r"(?:delete|remove|cancel|get rid of)\b", re.I | re.S)
+DELETE_FILLER = re.compile(r"\b(delete|remove|cancel|get rid of|no|please|i said|i meant|i told you to|can you|could you|now|just|why|is|are|it|its|still|there|"
+                           r"that|this|those|these|them|which|both|all|every|everything|from|out|of|times?|entry|entries|tasks?|to-?do|reminders?|activity|"
+                           r"activities|routine|schedule|list|one|ones|two)\b|[?!.,]", re.I)
 NO_TIME = re.compile(r"\b(any ?time|no (set |fixed |particular )?time|all day|whole day|doesn't matter|don't know|not sure|no idea)\b", re.I)
 EVENT = r"(?:events?|meetings?|appointments?|holidays?)"
 MONTH_NAMES = "|".join(MONTHS)
@@ -101,6 +107,13 @@ class RoutineSkill:
             return None
         if QUESTION_OR_ORDER.match(reply) or self._obvious(reply):
             return None
+        if asked.action == "delete":
+            if NO.search(reply) and len(reply.split()) <= 4:
+                return Answer("Okay, I didn't remove anything.")
+            if clocks(reply) or re.search(r"\b(all|both|every)\b", reply, re.I):
+                times = reply if re.search(r"\d:\d\d|[ap]\.?m\b|\bat\b", reply, re.I) or not clocks(reply) else f"at {reply}"
+                return self._do_delete([], f"remove {asked.text} {times}", now)
+            return None
         day, clock = when(reply, now)
         if not asked.text:  # it asked what to add
             if NO.search(reply) or YES.search(reply):
@@ -147,6 +160,14 @@ class RoutineSkill:
     async def _answer(self, message: str, previous: str, now: datetime) -> Answer | None:
         if answer := self._follow_up(message, previous, now):
             return answer
+        if (m := AGREED.fullmatch(message.strip())) and QUESTION_OR_ORDER.match(m[1]):  # "Yeah. Tell me about my class"
+            if self.draft is None:
+                return await self._answer(m[1], previous, now)
+            self.save(self.draft, now)
+            answer = await self._answer(m[1], previous, now)
+            return Answer(f"Saved. {answer.text}" if answer else "Saved.", True)
+        if self.draft is not None and re.match(r"\s*(no|i said|i meant)\b", message, re.I) and DELETE.match(message.strip()):
+            self.draft = None  # the change it offered was the wrong one
         if self.draft is not None and len(message.split()) <= 6:
             if NO.search(message):
                 if not clocks(message):  # "no, at 6" is a correction, so let it through
@@ -178,6 +199,11 @@ class RoutineSkill:
     def _obvious(self, message: str) -> str | None:
         """Messages whose form settles the action, so the model cannot get them wrong."""
         s = message.strip()
+        if DELETE.match(s):
+            return f"delete {s.replace('|', ' ')}"
+        if re.fullmatch(r"(?:please )?(?:what'?s|what is|what do you have in|tell me|show(?: me)?|read(?: me)?|list|see) (?:about )?my "
+                        r"(?:whole |full |entire |daily |weekly |current )?routine[?.! ]*", s, re.I):
+            return "list"
         if "?" not in s and len(clocks(s)) >= 3 and not re.match(r"(please )?(add|move|remind|change)\b", s, re.I):
             return "routine"
         if m := re.fullmatch(r"(?:my name is|call me|i am called|i'm called) ([\w'’-]+)[.!]*", s, re.I):
@@ -206,7 +232,15 @@ class RoutineSkill:
                              " ", s, flags=re.I)
             if find(subject, known, "activity"):
                 return f"when {subject.strip()}"
+        # "class?", "tell me about my class activity"
+        m = re.fullmatch(r"(?:(?:tell me |and |what |how )?about )?(?:my |the )?(.+?)(?: activity| task| reminder)?[ ?.!]*", s, re.I | re.S)
+        if m and len(m[1].split()) <= 4 and not clocks(s):
+            if any(name_words(m[1]) <= name_words(name) for name in self._everything()):
+                return f"when {m[1].replace('|', ' ')}"
         return None
+
+    def _everything(self) -> list[str]:
+        return ([i["activity"] for i in self.data.items()] + [t["text"] for t in self.data.tasks()] + [e["title"] for e in self.data.events()])
 
     def change(self, what: dict, now: datetime):
         """A change made on the page. Raises ValueError with a message for the user when it is not valid."""
@@ -242,6 +276,8 @@ class RoutineSkill:
         return ", ".join(dict.fromkeys(i["activity"] for i in self.data.items())) or "nothing yet"
 
     async def _read_routine(self, message: str, now: datetime) -> Answer | None:
+        if not clocks(message):  # nothing to read, and the model would invent a routine
+            return self._do_list([], message, now)
         items = describe_day(message) or await self._ask_for_table(message)
         if not items:
             return Answer("I couldn't find any times in that. " + NO_ROUTINE.split(". ", 1)[1])
@@ -495,6 +531,51 @@ class RoutineSkill:
         return self._propose([i for i in table if i is not items[0]],
                              f"I'll take {describe(items[0], False)} out of your routine. Shall I save that?")
 
+    def _do_list(self, parts, message, now):
+        items = self.data.items()
+        return Answer(f"Your routine: {join([describe(i, False) for i in items])}." if items else NO_ROUTINE)
+
+    def _do_delete(self, parts, message, now):
+        """Removes what matches the name and every time given. It never falls back to something else."""
+        table = self._table()
+        rows = ([{"name": t["text"], "time": t["time"], "task": t} for t in self.data.tasks()]
+                + [{"name": i["activity"], "time": i["start"], "item": i} for i in table])
+        if re.search(r"\b(tasks?|to-?do|reminders?)\b", message, re.I) and any("task" in r for r in rows):
+            rows = [r for r in rows if "task" in r]
+        elif re.search(r"\b(routine|activity)\b", message, re.I):
+            rows = [r for r in rows if "item" in r]
+        said = clocks(message) if re.search(r"\d:\d\d|\d ?[ap]\.? ?m\b|\bat (\d|noon|midnight|half|quarter)", message, re.I) else []
+        subject = " ".join(DELETE_FILLER.sub(" ", _without_time(message)).split())
+        subject = re.sub(r"^((and|the|my|at|for|in|to|on)\b ?)+|( ?\b(and|the|my|at|for|in|to|on))+$", "", subject, flags=re.I)
+        if not said and not subject:
+            return Answer("Which one should I remove? Tell me its name or its time.")
+        found = rows
+        if said:
+            found = [r for r in rows if r["time"] and any(same_time(r["time"], c) for c in said)]
+        if subject:
+            found = find(subject, found, "name")
+        if not found:
+            if find(subject, self.data.events(), "title") if subject else False:
+                return Answer("That's in your Google Calendar, which I can only read. You can delete it there.")
+            times = join([say_time(time(h, m)) for h, m, _ in said])
+            return Answer(f"I don't see {subject or 'anything'}{f' at {times}' if times else ''} in your routine or tasks, so I didn't remove anything.")
+        if len(found) > 1 and not said and not re.search(r"\b(all|both|every|them|those|these|tasks|reminders)\b", message, re.I):
+            self.asked = Asked("delete", subject, None, now, message)
+            return Answer(f"Which one: {self._say_rows(found, now, ' or ')}? You can also say all of them.")
+        tasks, items = [r["task"] for r in found if "task" in r], [r["item"] for r in found if "item" in r]
+        for t in tasks:
+            self.data.delete_task(t["id"])
+        text = f"I removed {join([self._say_task(t, now) for t in tasks])} from your tasks." if tasks else ""
+        if items:
+            offer = self._propose([i for i in table if not any(i is x for x in items)],
+                                  f"I'll take {join([describe(i, False) for i in items])} out of your routine. Shall I save that?")
+            return Answer(f"{text} {offer.text}".strip(), True)
+        return Answer(text, True)
+
+    def _say_rows(self, rows: list[dict], now: datetime, last: str) -> str:
+        names = [self._say_task(r["task"], now) if "task" in r else describe(r["item"], False) for r in rows]
+        return ", ".join(names[:-1]) + last + names[-1]
+
     def _do_calendar(self, parts, message, now):
         return Answer("I can only read your Google Calendar, not change it. I can save it as a task or a reminder here instead."
                       if self.data.get("calendar_address") else
@@ -602,15 +683,23 @@ def length(i: dict) -> str:
     return f", so {say_wait((minutes(i['end']) - minutes(i['start'])) % 1440)}" if i["end"] else ""
 
 
+def same_time(clock: str, said: tuple[int, int, bool]) -> bool:
+    h, m, sure = said
+    return minutes(clock) == h * 60 + m or (not sure and minutes(clock) % 720 == (h % 12) * 60 + m)
+
+
+def name_words(s: str) -> set[str]:
+    return {stem(w) for w in re.findall(r"[a-z0-9]+", s.lower()) if w not in STOP} or {s.lower().strip()}
+
+
 def stem(word: str) -> str:
     return re.sub(r"(ing|ed|es|s|e)$", "", word) if len(word) > 3 else word
 
 
 def find(name: str, rows: list[dict], key: str) -> list[dict]:
     """Rows whose name shares the most words with name. Empty when nothing matches."""
-    def words(s): return {stem(w) for w in re.findall(r"[a-z0-9]+", s.lower()) if w not in STOP} or {s.lower().strip()}
-    wanted = words(name)
-    scored = [(len(wanted & words(r[key])) / len(wanted | words(r[key])), r) for r in rows]
+    wanted = name_words(name)
+    scored = [(len(wanted & name_words(r[key])) / len(wanted | name_words(r[key])), r) for r in rows]
     best = max((s for s, _ in scored), default=0)
     return [r for s, r in scored if s == best] if best else []
 

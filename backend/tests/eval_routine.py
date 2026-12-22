@@ -92,6 +92,16 @@ FRESH = {"fresh student": (STUDENT, [
     ("remind me to call Ravi tomorrow", r"What time .*call Ravi tomorrow\?"),
     ("what's next?", r"study at 4 PM"),
     ("what time is it?", r"^It's 3:20 PM")]),
+    # Another one, with the two reminders it kept getting wrong
+    "deleting": (STUDENT + [item("Class", "0", "10:00", "12:00")], [
+    ("remind me to wake me up at 6:40 pm", r"^Saved"), ("remind me to wake me up at 6:50 pm", r"^Saved"),
+    ("Tell me my routine", r"^Your routine: wake up at 7 AM"),
+    ("Yeah. Delete the 6:40 pm and 6:50 pm time.", r"^I removed .*6:40 PM today and .*6:50 PM today from your tasks\.$"),
+    ("Why is still there wake me up at 6:50 pm remove that", r"I don't see wake me up at 6:50 PM"),
+    ("Add a schedule in which I revise maths at 6:30 am.", r"at 6:30 AM every day\. Shall I"),
+    ("Yeah. Tell me about my class activity", r"^Saved\. Class from 10 AM to 12 PM on Monday"),
+    ("class?", r"^Class from 10 AM to 12 PM on Monday"),
+    ("remove gym from my routine", r"take gym .* out of your routine")]),
     # Added with reminders, in phase 5
     "reminders": (STUDENT, [
     ("Remind me to take my vitamins every day at 9 pm", r"take (my )?vitamins at 9 PM every day, with a reminder\. Shall I"),
