@@ -1,0 +1,108 @@
+"""The assistant asks a question, and the next message answers it."""
+from datetime import date, timedelta
+
+import pytest
+
+from backend.skills.routine.skill import period
+from backend.tests.test_routine import NOW, ask, skill  # noqa: F401 (skill is a fixture)
+
+
+def talk(skill, *turns):
+    """turns are (message, the model's line). Returns the answers, passing each one on as the previous answer."""
+    answers = []
+    for message, line in turns:
+        skill.model.lines = [line] if line else ["chat"]
+        answers.append(ask_after(skill, message, answers[-1] if answers else ""))
+    return answers
+
+
+def ask_after(skill, message, previous, now=NOW):
+    import asyncio
+    answer = asyncio.run(skill.answer(message, previous, now))
+    return answer.text if answer else None
+
+
+class Lines:
+    def __init__(self):
+        self.lines = []
+
+    async def complete(self, messages, grammar, max_tokens):
+        return self.lines.pop(0) if self.lines else "chat"
+
+
+@pytest.fixture
+def talker(skill):  # noqa: F811
+    skill.model = Lines()
+    return skill
+
+
+ADD = ("add one for tomorrow to start codefest", "add codefest | tomorrow | none")
+
+
+@pytest.mark.parametrize("reply, answer", [
+    ("tomorrow ummm 10 am", "Saved: codefest at 10 AM tomorrow."), ("10am", "Saved: codefest at 10 AM tomorrow."),
+    ("make it half past nine in the evening", "Saved: codefest at 9:30 PM tomorrow."), ("friday at 6 pm", "Saved: codefest at 6 PM on Friday."),
+    ("any time", "Added to your tasks: codefest tomorrow."), ("never mind", "Okay, I left out codefest.")])
+def test_a_time_finishes_what_was_asked(talker, reply, answer):
+    question, got = talk(talker, ADD, (reply, None))
+    assert question == "What time is codefest tomorrow?" and got.startswith(answer)
+    assert len(talker.data.tasks()) == (0 if reply == "never mind" else 1)
+
+
+def test_the_day_and_then_the_time(talker):
+    answers = talk(talker, ("remind me to pay the rent", "remind pay the rent | tomorrow"), ("Friday", None), ("6", None))
+    assert answers[1] == "What time should I remind you to pay the rent on Friday?" and "pay the rent at 6 AM on Friday" in answers[2]
+
+
+def test_add_it_after_changing_the_subject(talker):
+    answers = talk(talker, ADD, ("what's next?", "next"), ("add it", "add it | none | none"), ("10am", None))
+    assert answers[2] == "What time is codefest tomorrow?" and "codefest at 10 AM tomorrow" in answers[3]
+
+
+def test_add_it_with_nothing_to_point_at(talker):
+    answers = talk(talker, ("add it", "add it | none | none"), ("call mum tomorrow at 6 pm", None))
+    assert answers[0] == "What should I add?" and answers[1].startswith("Saved: call mum at 6 PM tomorrow.")
+
+
+def test_other_messages_are_not_taken_as_the_answer(talker):
+    assert "3:20 PM" in talk(talker, ADD, ("what time is it?", "time"))[1]
+    assert talk(talker, ADD, ("am I free at 5?", None))[1] != "" and talker.data.tasks() == []
+    talk(talker, ADD)
+    assert ask_after(talker, "10am", "") is None  # a new chat
+    talk(talker, ADD)
+    assert ask_after(talker, "10am", "x", NOW + timedelta(minutes=30)) is None and talker.data.tasks() == []
+
+
+def test_routine_questions_still_wait_for_a_yes(talker):
+    answers = talk(talker, ("add chess to my routine on weekdays", "add chess | weekdays | none"), ("5 to 6 pm", None), ("yes", None))
+    assert answers[1] == "I'll add chess from 5 PM to 6 PM on weekdays. Shall I save it?" and answers[2].startswith("Saved")
+    answers = talk(talker, ("move chess", "move chess | none"), ("7 pm", None))
+    assert "chess from 7 PM to 8 PM" in answers[1]
+
+
+def test_my_name(talker):
+    assert "don't know your name" in ask(talker, "whats my name?>")
+    talker.data.add_fact("My name is Alex")
+    assert ask(talker, "What is my name?") == "Your name is Alex."
+    talker.data.set("name", "Sam")
+    assert ask(talker, "do you know my name") == "Your name is Sam."
+
+
+def test_events_further_ahead(talker):
+    assert "isn't connected" in ask(talker, "next event in 2027")
+    talker.data.put("calendar_address", "x")
+    talker.data.replace_events([
+        {"key": k, "title": t, "start": s, "end": e, "all_day": a, "busy": 1} for k, t, s, e, a in [
+            ("1", "Hackathon", "2027-01-09T10:00", "2027-01-09T18:00", 0), ("2", "Holi", "2027-03-22T00:00", "2027-03-23T00:00", 1)]])
+    assert ask(talker, "next event in 2027") == "Your next event in 2027 is Hackathon at 10 AM on Saturday 9 January."
+    assert "Holi on Monday 22 March" in ask(talker, "any events in March?")
+    assert ask(talker, "what meetings do I have next week") == "I don't see any events next week."
+    assert "up to 20 June 2027" in ask(talker, "events in december 2027")
+    assert "Next is Hackathon" in ask(talker, "what's next", "next")
+
+
+@pytest.mark.parametrize("words, first, last", [
+    ("this week", (2026, 12, 21), (2026, 12, 27)), ("next month", (2027, 1, 1), (2027, 1, 31)), ("in february", (2027, 2, 1), (2027, 2, 28)),
+    ("in 2027", (2027, 1, 1), (2027, 12, 31))])
+def test_period(words, first, last):
+    assert period(words, NOW.date())[:2] == (date(*first), date(*last))

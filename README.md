@@ -46,7 +46,7 @@ The model only picks the action and copies your words. Python in [backend/skills
 
 ## Tests
 
-To check the real model on 54 sample questions, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh`.
+To check the real model on 68 sample questions, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh`.
 
 Run the other tests with `.venv\Scripts\python -m pytest backend`. To work on the page, run the assistant and then `npm run dev` in `frontend`.
 

@@ -76,6 +76,22 @@ FRESH = {"fresh student": (STUDENT, [
     ("did I do well this week?", r"last seven days"),
     ("I'm feeling tired today", None),
     ("what have I told you about myself?", r"haven't asked me|You told me")]),
+    # A real conversation that went wrong, and others like it
+    "follow-ups": (STUDENT, [
+    ("whats my name?>", r"don't know your name yet"),
+    ("next event in 2027", r"calendar isn't connected"),
+    ("add one for tomorrow to start codefest", r"^What time is .*codefest tomorrow\?"),
+    ("tomorrow ummm 10 am", r"^Saved: .*codefest at 10 AM tomorrow"),
+    ("what's my plan for tomorrow?", r"codefest at 10 AM"),
+    ("remind me to pay the rent", r"What time should I remind you to pay the rent\?"),
+    ("friday", r"What time .*pay the rent on Friday\?"),
+    ("6 pm", r"^Saved: pay the rent at 6 PM on Friday"),
+    ("add chess to my routine", r"What time is chess\?"),
+    ("5 to 6 pm", r"chess from 5 PM to 6 PM every day\. Shall I"),
+    ("yes", r"^Saved"),
+    ("remind me to call Ravi tomorrow", r"What time .*call Ravi tomorrow\?"),
+    ("what's next?", r"study at 4 PM"),
+    ("what time is it?", r"^It's 3:20 PM")]),
     # Added with reminders, in phase 5
     "reminders": (STUDENT, [
     ("Remind me to take my vitamins every day at 9 pm", r"take (my )?vitamins at 9 PM every day, with a reminder\. Shall I"),
