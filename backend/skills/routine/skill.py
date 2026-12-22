@@ -60,11 +60,18 @@ class RoutineSkill:
         self.history: list[dict] = []
         self.last_task: int | None = None  # saved most recently, so "no, at 6" can correct it
         self.topic: tuple[str, datetime] | None = None  # the item talked about last, for "push it back an hour"
+        self.noticed = False  # whether the last message held something worth remembering
+        self.start_conversation()
         self.last_deleted = ""  # so "the other one too" is understood
+
+    def start_conversation(self):
+        """Facts noticed later join the chat model's instructions in the next conversation. They are already in this one,
+        and changing the instructions makes the local model reread everything, which takes many seconds."""
+        self.newest_fact = max((f["id"] for f in self.data.facts()), default=0)
 
     # What the page and the chat model need to know
     def state(self, now: datetime) -> dict:
-        return {"items": self.data.items(), "draft": self.draft, "facts": self.data.facts(), "tasks": self.data.tasks(), "settings": self.data.settings(),
+        return {"notices": self.notices, "items": self.data.items(), "draft": self.draft, "facts": self.data.facts(), "tasks": self.data.tasks(), "settings": self.data.settings(),
                 "today": now.date().isoformat(), "done": [i["id"] for i in self.data.on(now.date()) if i["done"]]}
 
     def background(self) -> str:
@@ -77,14 +84,17 @@ class RoutineSkill:
             lines += ["From their calendar:"] + [f"- {self._say_event(e, datetime.now())}" for e in events[:12]]
         if tasks:
             lines += ["Open tasks:"] + [f"- {t['text']}" for t in tasks[:15]]
+        recent = (today - timedelta(14)).isoformat()  # an exam from last month is no longer news
+        facts = [f for f in facts if (not f["noticed"] or f["id"] <= self.newest_fact) and (not f["day"] or f["day"] >= recent)]
         if facts:
-            lines += ["The user told you:"] + [f"- {f['text']}" for f in facts[:20]]
+            lines += ["What you know about the user:"] + [f"- {f['text']}" for f in facts[-30:]]
         return "\n".join(lines)
 
     # Answering
     async def answer(self, message: str, previous: str, now: datetime, history: list[dict] | None = None) -> Answer | None:
         """None means the message is ordinary conversation. history holds the messages before this one."""
         self.history = history if history is not None else [{"role": "assistant", "content": previous}] if previous else []
+        self.noticed = False
         try:
             return await self._answer(message, previous, now)
         except ValueError:
@@ -209,6 +219,9 @@ class RoutineSkill:
             action = "remind"
         if action in ("add", "task", "remind"):
             parts[0] = self._clean(parts[0])
+        if action == "remind" and re.search(r"\b(hours?|min(ute)?s?) (later|earlier)\b", message, re.I) and not re.search(r"\bremind\b", message, re.I) \
+                and find(parts[0], self.data.items(), "activity"):
+            action = "change"  # "wake me up half an hour later" moves the saved one
         if action == "remind" and not re.search(r"\b(remind|wake|tell|alert|notify|forget|alarm|ping)", message, re.I):
             action = "add" if self._borrowed(message, parts[0]) or REGULAR.search(message) else "task"
         if action == "add" and not clocks(message) and re.search(r"\b(list|tasks?|to-?do)\b", message, re.I):
@@ -262,6 +275,8 @@ class RoutineSkill:
                              " ", s, flags=re.I)
             if find(subject, known, "activity"):
                 return f"when {subject.strip()}"
+        if m := re.fullmatch(r"(?:what time is|when is|when's) (?:my |the )?(?!it\b|now\b|next\b|this\b|that\b|sun(?:rise|set)\b)([a-z]+)[ ?]*", s, re.I):
+            return f"when {m[1]}"  # even when it isn't saved, so the answer says so
         # "class?", "tell me about my class activity"
         m = re.fullmatch(r"(?:(?:tell me |and |what |how )?about )?(?:my |the )?(.+?)(?: activity| task| reminder)?[ ?.!]*", s, re.I | re.S)
         if m and len(m[1].split()) <= 4 and not clocks(s):
@@ -279,6 +294,8 @@ class RoutineSkill:
             self.save(what["items"], now)
         elif action == "settings":
             before = {a.key for a in reminders.due(self.data, now)}
+            if what.get("notices") in ("on", "off"):
+                self.data.put("notices", what["notices"])
             for name in ("name", "morning", "evening"):
                 if name in what:
                     self.data.set(name, what[name])
@@ -442,9 +459,25 @@ class RoutineSkill:
         return Answer(f"You have {len(tasks)} open: {join([self._say_task(t, now) for t in tasks])}." if tasks
                       else "You have no open tasks.")
 
+    @property
+    def notices(self) -> bool:
+        return self.data.get("notices") != "off"
+
+    def _do_note(self, parts, message, now):
+        """Quietly keeps something the user mentioned, then lets the conversation go on."""
+        words = name_words(message)
+        fact, own = parts[0].strip(" ."), name_words(parts[0]) - NOTE_WORDS
+        if self.notices and "?" not in message and own and len(own & words) >= 0.6 * len(own):
+            day = find_day(message, now)[0]
+            if day:  # "on Friday" means nothing next week
+                fact += f" ({day:%A} {day.day} {day:%B %Y})"
+            self.data.add_fact(fact, now.date(), day)
+            self.noticed = True
+        return None
+
     def _do_facts(self, parts, message, now):
         facts = self.data.facts()
-        return Answer("You told me: " + ". ".join(f["text"].rstrip(".") for f in facts) + "." if facts
+        return Answer("Here is what I know about you: " + ". ".join(f["text"].rstrip(".") for f in facts) + "." if facts
                       else "You haven't asked me to remember anything yet.")
 
     def _do_time(self, parts, message, now):
@@ -476,6 +509,9 @@ class RoutineSkill:
         elif words and find_day(words, now)[0] is None and (said := find_day(message, now)[0]):  # or left it out
             day, clock = when(f"{words} on {said.day} {said:%B}", now)
         day = day or find_day(message, now)[0]
+        if day is None and not clocks(message):  # no time was said, so use the saved one in "after dinner", never the model's guess
+            found = self._borrowed(message, text) if remind else None
+            day, clock = when(found[0], now) if found else (None, None)
         if remind and not clocks(message) and find_day(message, now)[0] is None and clock is None and (
                 items := [i for i in find(text, self.data.items(), "activity") if closeness(text, i["activity"]) > 0.5]):
             return self._remind_of(items[0], now)
@@ -504,6 +540,9 @@ class RoutineSkill:
 
     def _do_done(self, parts, message, now):
         names = [n for n in re.split(r",|\band\b", parts[0]) if n.strip()]
+        if len(names) == 1 and not name_words(parts[0]) & name_words(message):  # the model named something the user didn't
+            named = [n for n in self._everything() if name_words(n) <= name_words(message)]
+            parts = named if len(named) == 1 else parts
         everything = re.search(r"\b(all of (them|it)|everything|them all|all my \w+)\b", message, re.I)
         today = [i for i in self.data.on(now.date()) if not i["done"]]
         several = ([i for i in today if i["start"] <= now.strftime("%H:%M")] if everything
@@ -913,6 +952,9 @@ def name_words(s: str) -> set[str]:
 
 def stem(word: str) -> str:
     return re.sub(r"(ing|ed|es|s|e)$", "", word) if len(word) > 3 else word
+
+
+NOTE_WORDS = name_words("has is are was loves likes their they user users about")  # the model's own, around the user's
 
 
 def closeness(a: str, b: str) -> float:

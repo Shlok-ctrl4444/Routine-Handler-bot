@@ -184,6 +184,23 @@ CONTEXT = {
         ("change my wake up time to 7:15", r"wake me up at 7:15 AM every day"), ("yes", r"^Saved"), ("but on sunday let me sleep till 9", r"9 AM|Sunday"),
         ("no", r"didn't save|."), ("do i have anything on wednesday", r"(Tomorrow|Wednesday) you have wake me up at 7:15 AM"), ("how do i stop procrastinating", None)])}
 
+# Everyday conversation. A word means it should be noticed and remembered, None means only chat, and "= ..." means an action.
+CHAT = {
+    "chat 1": (WEEK, [
+        ("hey hows it going", None), ("ugh today was so long", None), ("my boss yelled at me in front of everyone", None),
+        ("do you think i should quit", None), ("i have an interview at a design studio on thursday", "interview"),
+        ("im kinda scared about it", None), ("move gym to 8 pm", "= gym from 8 PM"), ("yes", "= ^Saved"), ("thanks ur the best", None),
+        ("im so tired of the gym honestly", None), ("tell me a fun fact about octopuses", None)]),
+    "chat 2": (SIMPLE, [
+        ("good morning!", None), ("guess what, i got a puppy named bruno", "bruno"), ("any tips for training him", None),
+        ("i love playing guitar when im sad", "guitar"), ("whats the capital of australia", None), ("explain how rainbows form", None),
+        ("remind me to feed bruno at 6 pm tomorrow", "= ^Saved: feed bruno at 6 PM tomorrow"), ("class was boring today", None),
+        ("whats my plan for tomorrow", "= Tomorrow you have"), ("good night", None)]),
+    "chat 3": (WEEK, [
+        ("im bored", None), ("lets play a word game", None), ("my sister is getting married in march", "married|sister"),
+        ("what should i wear", None), ("i cant sleep these days", None), ("why do we dream", None), ("am i free on sunday?", "= Sunday"),
+        ("haha nice", None), ("i want to become a pilot one day", "pilot"), ("is that a good career", None)])}
+
 # (description, expected rows as "days start end word")
 SETUPS = [
     ("I wake at 7, study from 9 to 12, walk at 6 and sleep at 11.", ["0123456 07:00 - wake", "0123456 09:00 12:00 study", "0123456 18:00 - walk", "0123456 23:00 - sleep"]),
@@ -206,7 +223,7 @@ async def main():
     model = LocalModel(port=8791, url=next((a for a in sys.argv[1:] if a.startswith("http")), None))
     await model.start()
     right, times = 0, []
-    sets = CONTEXT if "--context" in sys.argv else FRESH if "--fresh" in sys.argv else QUESTIONS
+    sets = CHAT if "--chat" in sys.argv else CONTEXT if "--context" in sys.argv else FRESH if "--fresh" in sys.argv else QUESTIONS
     try:
         only = next((a.split("=")[1] for a in sys.argv if a.startswith("--only=")), "")
         for name, (items, questions) in sets.items():
@@ -218,9 +235,16 @@ async def main():
                 answer = await skill.answer(message, previous, NOW, list(history))
                 times.append(time.perf_counter() - began)
                 text = answer.text if answer else None
-                ok = text is None if wanted is None else bool(text and re.search(wanted, text, re.I))
+                if sets is CHAT and wanted and not wanted.startswith("= "):
+                    ok = text is None and skill.noticed and bool(re.search(wanted, skill.data.facts()[-1]["text"], re.I))
+                elif wanted is None:
+                    ok = text is None and not (sets is CHAT and skill.noticed)
+                else:
+                    ok = bool(text and re.search(wanted.removeprefix("= "), text, re.I))
+                if sets is CHAT and skill.noticed:
+                    text = f"(remembered: {skill.data.facts()[-1]['text']})"
                 right += ok
-                previous = text or "I'm happy to talk about that."
+                previous = answer.text if answer else "I'm happy to talk about that."
                 history += [{"role": "user", "content": message}, {"role": "assistant", "content": previous}]
                 print(f"{'ok  ' if ok else 'MISS'} {times[-1]:.1f}s [{name}] {message}" + ("" if ok else f"\n       got: {text}"))
         rows_right = rows = 0

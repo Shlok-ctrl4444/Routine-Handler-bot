@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarSection } from './CalendarSection';
+import { CloudSection } from './CloudSection';
 import { PopUps } from './PopUps';
 import { DAY_NAMES, sayDate, sayTime, sayTimes, weekday, type Change, type Item, type RoutineState, type Settings } from './types';
 
@@ -77,17 +78,32 @@ export function RoutinePage({ routine, change }: Props) {
 
       <CalendarSection calendar={routine.calendar} change={change} />
 
+      <CloudSection cloud={routine.cloud} change={change} />
+
       <Reminders settings={routine.settings} change={change} />
 
       <Table routine={routine} change={change} />
 
       <section>
-        <h2>What you asked me to remember</h2>
-        {!facts.length && <p className="hint">Nothing yet. Say "Remember that..." in the chat.</p>}
+        <h2>What I know about you</h2>
+        <ul>
+          <li>
+            <label>
+              <input
+                type="checkbox"
+                checked={routine.notices}
+                onChange={(e) => change({ type: 'routine', action: 'settings', notices: e.target.checked ? 'on' : 'off' })}
+              />
+              Remember things I mention in chat, such as an exam or a hobby
+            </label>
+          </li>
+        </ul>
+        {!facts.length && <p className="hint">Nothing yet. You can also say "Remember that..." in the chat.</p>}
         <ul>
           {facts.map((f) => (
             <li key={f.id}>
               <span className="grow">{f.text}</span>
+              {f.noticed && <span className="hint">you mentioned it {sayDate(f.noticed)}</span>}
               <Remove name={f.text} onClick={() => change({ type: 'routine', action: 'delete_fact', id: f.id })} />
             </li>
           ))}

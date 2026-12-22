@@ -204,3 +204,27 @@ def test_a_question_changes_nothing(busy):
 def test_the_same_for_other_days_skips_what_is_daily(busy):
     answers = talk(busy, ("what about monday", "schedule monday"), ("add the same for other days too", "add get up"))
     assert answers[1] == "I'll change that to class from 10 AM to 12 PM every day. Shall I save it?"
+
+
+def test_done_goes_by_what_the_user_named(busy):
+    busy.data.add_task("print my notes")
+    assert "don't see class" in ask(busy, "just got back from class, it's done", "done print my notes")
+    assert "print my notes" in [t["text"] for t in busy.data.tasks()]
+    assert "marked get up done" in ask(busy, "i did get up", "done print my notes")
+
+
+def test_asking_about_something_that_is_not_saved(busy):
+    assert "don't" in ask(busy, "What time is yoga?") and "yoga" in ask(busy, "when is yoga")
+
+
+def test_a_time_the_user_did_not_say_is_never_used(busy):
+    assert ask(busy, "remind me to take medicine later", "remind take medicine | at 8 pm").startswith("What time")
+    busy.data.replace([{"activity": "Dinner", "days": "0123456", "start": "20:00", "end": "20:30"}], NOW.date())
+    assert "take medicine at 8:30 PM" in ask(busy, "remind me to take medicine after dinner", "remind take medicine | after dinner")
+    assert "take vitamins at 8:30 PM" in ask(busy, "remind me to take vitamins after dinner", "remind take vitamins | at 7 pm")
+
+
+def test_later_moves_the_saved_item(talker):
+    talker.data.replace([{"activity": "wake me up", "days": "0123456", "start": "06:00", "end": None}], NOW.date())
+    assert "wake me up at 6:30 AM" in ask(talker, "wake me up half an hour later", "remind wake me up | half an hour later")
+    assert talker.draft and talker.data.tasks() == []

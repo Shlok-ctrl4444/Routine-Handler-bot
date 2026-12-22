@@ -2,7 +2,7 @@
 
 # One short line, because every word takes time. The grammar makes any other output impossible.
 ACTION_GRAMMAR = r'''
-root ::= "schedule " t | "left" | "next" | "when " t | "free " t | "tasks" | "task " t "| " t | "remind " t "| " t | "done " t | "remember " t | "facts" | "summary " t | "list" | "routine" | "add " n | "change " n | "delete " n | "time" | "chat"
+root ::= "schedule " t | "left" | "next" | "when " t | "free " t | "tasks" | "task " t "| " t | "remind " t "| " t | "done " t | "remember " t | "note " t | "facts" | "summary " t | "list" | "routine" | "add " n | "change " n | "delete " n | "time" | "chat"
 t ::= [^|\n]{1,90}
 n ::= [^|;\n]{1,60}
 '''
@@ -22,12 +22,13 @@ add NAME: a new repeating activity, which is not saved yet
 change NAME: new days or a new time for a saved item, or skipping it on some days
 delete NAME: remove a saved item completely
 done NAME: they finished something
-remember FACT: save a lasting fact the user states about themselves
+remember FACT: they ask you to remember something
+note FACT: while chatting, they mention something about their life worth knowing later, such as an exam, a trip, a person, a job or something they love
 facts: what is known about the user
 summary PERIOD: how well they kept their habits
 routine: they describe several activities of their usual day with times
 time: the current time or date
-chat: greetings, thanks, advice, opinions, complaints, questions about the assistant, anything else
+chat: greetings, thanks, feelings, advice, opinions, complaints, stories, general knowledge, questions about the assistant, anything else
 
 Examples:
 What's my day look like? => schedule today
@@ -49,6 +50,8 @@ I finished my workout => done workout
 I've sent the email => done send the email
 Forget about the milk task => delete buy milk
 Remember I don't take calls before 10 => remember I don't take calls before 10
+My exam is on Friday and I'm so nervous => note has an exam on Friday and is nervous
+I love playing chess with my sister => note loves playing chess with their sister
 What do you know about me? => facts
 How was my week? => summary week
 Did I keep my habits today? => summary today
@@ -64,6 +67,8 @@ What's the date? => time
 How can I focus better? => chat
 Why didn't you do that? => chat
 Can you hear me? => chat
+I'm so tired of yoga lately => chat
+Why is sleep important? => chat
 Assistant: Yoga from 7 PM to 8 PM on Tuesday. User: start it an hour earlier => change yoga
 Assistant: Yoga from 7 PM to 8 PM on Tuesday. User: cancel it => delete yoga
 Assistant: Saved: call Dad at 9 AM tomorrow. User: no, make it 10 => change call Dad

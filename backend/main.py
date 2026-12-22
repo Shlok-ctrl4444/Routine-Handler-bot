@@ -16,6 +16,7 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
+from backend.brain.cloud import Cloud, CloudError
 from backend.brain.model import ROOT, LocalModel, ModelError
 from backend.brain.prompt import build
 from backend.memory.database import transaction
@@ -37,9 +38,11 @@ ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for po
 class Chat:
     """One open page. Runs at most one answer at a time."""
 
-    def __init__(self, socket: WebSocket, store: Store, model, voice, skill: RoutineSkill, calendar: Calendar, turn: asyncio.Lock, pages: set):
+    def __init__(self, socket: WebSocket, store: Store, model, voice, skill: RoutineSkill, calendar: Calendar, cloud: Cloud,
+                 turn: asyncio.Lock, pages: set):
         self.socket, self.store, self.model, self.voice, self.turn = socket, store, model, voice, turn
-        self.skill, self.calendar, self.pages = skill, calendar, pages
+        self.skill, self.calendar, self.cloud, self.pages = skill, calendar, cloud, pages
+        self.source: str | None = None  # who is writing the current answer
         self.answer: asyncio.Task | None = None
         self.last_used = time.monotonic()
 
@@ -74,20 +77,47 @@ class Chat:
             await self.send(type="error", text=str(error))
         await self.show_routine()
 
+    async def change_cloud(self, what: dict):
+        try:
+            if what.get("action") == "connect":
+                await self.cloud.connect(what.get("key", ""))
+            elif what.get("action") == "forget":
+                await self.cloud.forget()
+            elif what.get("action") == "turn":
+                self.cloud.turn(what.get("on"), what.get("shares"))
+        except CloudError as error:
+            await self.send(type="error", text=str(error))
+        await self.show_routine()
+
     async def show_routine(self, everywhere: bool = True):
-        state = {**self.skill.state(datetime.now()), "calendar": self.calendar.state(datetime.now())}
+        state = {**self.skill.state(datetime.now()), "calendar": self.calendar.state(datetime.now()), "cloud": self.cloud.state()}
         for page in list(self.pages) if everywhere else [self]:
             await page.send(type="routine", **state)
 
     async def think(self, conversation: int):
-        """Yields the answer to the newest message: from the routine skill if it can, else from the model."""
+        """Yields the answer to the newest message: from the routine skill if it can, else from a model."""
         history, now = self.store.recent(conversation), datetime.now()
         previous = history[-2]["content"] if len(history) > 1 else ""
+        self.source = "routine"
         if answer := await self.skill.answer(history[-1]["content"], previous, now, history[:-1]):
             if answer.changed:
                 await self.show_routine()
             yield answer.text
             return
+        if self.skill.noticed:
+            await self.show_routine()
+        if self.cloud.on:
+            self.source = "cloud"
+            try:
+                shared = self.skill.background() if self.cloud.shares else ""
+                async for piece in self.cloud.reply(build(self.cloud.may_see(history), now, shared)):
+                    yield piece
+                return
+            except CloudError:
+                pass  # the page shows why, and the local model answers
+            finally:
+                await self.show_routine()
+        self.source = "local"
         async for piece in self.model.reply(build(history, now, self.skill.background())):
             yield piece
 
@@ -132,7 +162,7 @@ class Chat:
                         await self.send(type="token", text=piece)
                         for sentence in cutter.add(piece):
                             sentences.put_nowait(sentence)
-                message, saved = self.store.add(conversation, "assistant", text), True
+                message, saved = self.store.add(conversation, "assistant", text, source=self.source), True
                 await self.send(type="done", message=message)
                 if speaker:
                     await self.send(type="state", state="speaking")
@@ -143,10 +173,13 @@ class Chat:
             pass  # stopped by the user; keep what was written
         except ModelError as error:
             problem = f"{error} Try again, or restart the assistant."
+        except Exception:
+            logging.exception("Answering failed")
+            problem = "Something went wrong with that one. Try saying it another way."
         if speaker:
             speaker.cancel()
         if not saved:
-            message = self.store.add(conversation, "assistant", text, stopped=True) if text else None
+            message = self.store.add(conversation, "assistant", text, stopped=True, source=self.source) if text else None
             await self.send(type="done", message=message)
         if problem:
             await self.send(type="error", text=problem)
@@ -213,9 +246,12 @@ class Chat:
                     await self.stop()
                     if self.store.recent(self.conversation):
                         self.store.new_conversation()
+                        self.skill.start_conversation()
                     await self.show_history()
                 elif kind == "calendar":
                     await self.change_calendar(message)
+                elif kind == "cloud":
+                    await self.change_cloud(message)
                 elif kind == "routine":
                     try:
                         self.skill.change(message, datetime.now())
@@ -239,7 +275,7 @@ async def check_reminders(skill: RoutineSkill, pages: set[Chat], now: datetime):
     if alerts := reminders.due(skill.data, now):
         with transaction(skill.data.db):  # so a reminder never counts as given without being in the chat
             texts = [a.text for a in alerts if skill.data.claim(a.key, now)]
-            message = page.store.add(page.conversation, "assistant", " ".join(texts)) if texts else None
+            message = page.store.add(page.conversation, "assistant", " ".join(texts), source="routine") if texts else None
         if message:
             await page.announce(message)
 
@@ -264,9 +300,10 @@ async def keep_calendar_fresh(calendar: Calendar, pages: set[Chat]):
         await asyncio.sleep(CALENDAR_SECONDS)
 
 
-def create_app(store: Store, model, voice=None, calendar_http=None) -> FastAPI:
+def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None) -> FastAPI:
     data = Routine(store.db)
     skill, calendar = RoutineSkill(data, model), Calendar(data, calendar_http)
+    cloud = cloud or Cloud(data)
     pages: set[Chat] = set()
 
     @asynccontextmanager
@@ -282,6 +319,7 @@ def create_app(store: Store, model, voice=None, calendar_http=None) -> FastAPI:
                 loop.cancel()
         finally:
             await calendar.close()
+            await cloud.close()
             await model.close()
             store.close()
 
@@ -295,7 +333,7 @@ def create_app(store: Store, model, voice=None, calendar_http=None) -> FastAPI:
             await socket.close(1008)
             return
         await socket.accept()
-        await Chat(socket, store, model, voice, skill, calendar, turn, pages).run()
+        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages).run()
 
     page = ROOT / os.environ.get("ASSISTANT_PAGE", "frontend/dist")
     if page.exists():

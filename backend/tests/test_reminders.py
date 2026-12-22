@@ -21,7 +21,7 @@ class Page:
     """Stands in for an open page and records what it was told."""
     last_used, busy, conversation = 0, False, 1
     def __init__(self): self.said, self.store = [], self
-    def add(self, conversation, role, text): return {"content": text}
+    def add(self, conversation, role, text, source): return {"content": text}
     async def announce(self, message): self.said.append((self.now, message["content"]))
 
 

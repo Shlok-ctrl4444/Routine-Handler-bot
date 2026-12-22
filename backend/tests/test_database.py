@@ -35,7 +35,9 @@ OLD = """
 
 
 def everything(db) -> dict:
-    return {t: sorted(map(repr, map(tuple, db.execute(f"SELECT * FROM {t}")))) for t in database.TABLES}
+    """Every record, by the columns that version 0 had."""
+    columns = {"messages": "id, conversation, role, content, stopped, created", "facts": "id, text"}
+    return {t: sorted(map(repr, map(tuple, db.execute(f"SELECT {columns.get(t, '*')} FROM {t}")))) for t in database.TABLES}
 
 
 @pytest.fixture
@@ -51,9 +53,9 @@ def test_an_upgrade_keeps_every_record_and_a_backup(old, tmp_path):
     old.close()
     for _ in range(2):  # opening again changes nothing
         store = Store(tmp_path / "a.db")
-        assert everything(store.db) == before and database.version(store.db) == 1 and database.problems(store.db) == []
+        assert everything(store.db) == before and database.version(store.db) == database.VERSION and database.problems(store.db) == []
         store.close()
-    with sqlite3.connect(tmp_path / "backups/a-before-version-1.db") as copy:
+    with sqlite3.connect(tmp_path / f"backups/a-before-version-{database.VERSION}.db") as copy:
         assert everything(copy) == before and database.version(copy) == 0
     copy.close()
 

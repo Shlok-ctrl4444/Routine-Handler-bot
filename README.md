@@ -39,6 +39,16 @@ Describe a usual day with times to set up your routine, then check the table and
 - Follow-ups: "Add it on Tuesday too", "Push it back an hour", "Same time as gym", "Skip it on Fridays", "Remove the other one"
 - "Remind me to take my vitamins every day at 9 pm", "Remind me about gym"
 
+Anything else is ordinary conversation. While you chat, the assistant notes things worth knowing later, such as an exam or a hobby. They are listed under "What I know about you" on the My routine page, where you can delete them or turn this off.
+
+**Cloud chat (optional, off by default):** a much larger model at [Groq](https://console.groq.com/docs/models) can answer ordinary conversation. Paste a free Groq key on the My routine page, then turn the switch on. Groq requires users to be 18 or older.
+
+- Routine questions and changes are always handled on this computer. Which kind a message is gets decided here first.
+- Groq gets the messages that are left, and its own earlier answers. It sees your routine, tasks, calendar and saved facts only if you tick the second box.
+- When Groq's free limit is reached or the internet is down, the local model answers. Answers from Groq are marked in the chat.
+- The key is kept in Windows Credential Manager, not in the database or its backups.
+- The provider's address and model are at the top of [backend/brain/cloud.py](backend/brain/cloud.py).
+
 **Google Calendar (optional):** paste your calendar's "Secret address in iCal format" on the My routine page. Your events then appear in your day, free time, reminders and briefings. The assistant reads the calendar every 10 minutes and never changes it. The address works like a password, so it is kept only in the local database (unencrypted) and sent only to Google. Recent changes can take a while to show, because Google decides when the address updates.
 
 Reminders, a morning briefing and an evening check-in are spoken in the trial and shown in the chat. Turn them on, and allow pop-up notifications, on the My routine page. They work while the assistant is running and its page is open. A one-time reminder missed while it was closed is given when you open it again; a routine activity is only announced up to 15 minutes late.
@@ -57,7 +67,7 @@ Don't copy `assistant.db` by hand while the assistant is running, because the ne
 
 ## Tests
 
-To check the real model on 179 sample messages, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh` and with `--context`, which tests whole conversations.
+To check the real model on 210 sample messages, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh` with `--context`, which tests whole conversations, and with `--chat`, which tests everyday chat.
 
 Run the other tests with `.venv\Scripts\python -m pytest backend`. To work on the page, run the assistant and then `npm run dev` in `frontend`.
 

@@ -29,12 +29,13 @@ class Store:
         row = self.db.execute("SELECT max(id) AS id FROM conversations").fetchone()
         return row["id"] or self.new_conversation()
 
-    def add(self, conversation: int, role: str, content: str, stopped: bool = False) -> dict:
+    def add(self, conversation: int, role: str, content: str, stopped: bool = False, source: str | None = None) -> dict:
+        """source is who wrote an answer: the routine skill, the local model or the cloud model."""
         with transaction(self.db):
             row = self.db.execute(
-                "INSERT INTO messages (conversation, role, content, stopped, created) VALUES (?, ?, ?, ?, ?)",
-                (conversation, role, content, stopped, time.time())).lastrowid
-        return {"id": row, "role": role, "content": content, "stopped": stopped}
+                "INSERT INTO messages (conversation, role, content, stopped, created, source) VALUES (?, ?, ?, ?, ?, ?)",
+                (conversation, role, content, stopped, time.time(), source)).lastrowid
+        return {"id": row, "role": role, "content": content, "stopped": stopped, "source": source}
 
     def messages(self, conversation: int) -> list[dict]:
         return self._from(conversation, 0)
@@ -45,9 +46,10 @@ class Store:
         return self._from(conversation, max(0, count - RECENT) // BLOCK * BLOCK)
 
     def _from(self, conversation: int, first: int) -> list[dict]:
-        rows = self.db.execute("SELECT id, role, content, stopped FROM messages WHERE conversation = ? ORDER BY id LIMIT -1 OFFSET ?",
+        rows = self.db.execute("SELECT id, role, content, stopped, source FROM messages WHERE conversation = ? ORDER BY id LIMIT -1 OFFSET ?",
                                (conversation, first))
-        return [{"id": id, "role": role, "content": content, "stopped": bool(stopped)} for id, role, content, stopped in rows]
+        return [{"id": id, "role": role, "content": content, "stopped": bool(stopped), "source": source}
+                for id, role, content, stopped, source in rows]
 
     def look_after(self):
         database.look_after(self.db, datetime.now())

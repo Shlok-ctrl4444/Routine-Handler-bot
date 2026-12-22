@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 1
+VERSION = 2
 KEEP_BACKUPS = 7
 CLOCK = "({0} GLOB '[0-2][0-9]:[0-5][0-9]' AND {0} < '24:00')"
 
@@ -25,7 +25,8 @@ TABLES = {
         role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
         content TEXT NOT NULL,
         stopped INTEGER NOT NULL DEFAULT 0 CHECK (stopped IN (0, 1)),
-        created REAL NOT NULL)""",
+        created REAL NOT NULL,
+        source TEXT CHECK (source IN ('routine', 'local', 'cloud')))""",
     "routine": f"""(
         id INTEGER PRIMARY KEY,
         activity TEXT NOT NULL CHECK (trim(activity) <> ''),
@@ -45,13 +46,19 @@ TABLES = {
         time TEXT CHECK (time IS NULL OR {CLOCK.format('time')}),
         remind INTEGER NOT NULL DEFAULT 0 CHECK (remind IN (0, 1)),
         done TEXT CHECK (done IS strftime('%Y-%m-%dT%H:%M:%S', done)))""",
-    "facts": "(id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE CHECK (trim(text) <> ''))",
+    "facts": """(
+        id INTEGER PRIMARY KEY,
+        text TEXT NOT NULL UNIQUE CHECK (trim(text) <> ''),
+        noticed TEXT CHECK (noticed IS date(noticed)),
+        day TEXT CHECK (day IS date(day)))""",
     "announced": "(key TEXT PRIMARY KEY NOT NULL, at TEXT NOT NULL) WITHOUT ROWID",
     "events": """(
         key TEXT PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
         all_day INTEGER NOT NULL CHECK (all_day IN (0, 1)), busy INTEGER NOT NULL CHECK (busy IN (0, 1)))""",
     "settings": "(name TEXT PRIMARY KEY, value TEXT NOT NULL)",
 }
+# Columns that older files don't have yet: "remind" came in phase 3, the others with version 2.
+NEW_COLUMNS = {"routine": {"remind": "INTEGER NOT NULL DEFAULT 0"}, "messages": {"source": "TEXT"}, "facts": {"noticed": "TEXT", "day": "TEXT"}}
 INDEXES = {
     "messages_by_conversation": "messages(conversation, id)",
     "habits_by_day": "habit_log(day)",
@@ -114,8 +121,9 @@ def _upgrade(db: sqlite3.Connection):
         if table not in existing:
             db.execute(f"CREATE TABLE {table} {columns}")
             continue
-        if table == "routine" and "remind" not in {row[1] for row in db.execute("PRAGMA table_info(routine)")}:
-            db.execute("ALTER TABLE routine ADD COLUMN remind INTEGER NOT NULL DEFAULT 0")  # files from phase 3
+        for name, kind in NEW_COLUMNS.get(table, {}).items():
+            if name not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
         names = ", ".join(row[1] for row in db.execute(f"PRAGMA table_info({table})"))
         db.execute("SAVEPOINT one_table")
         try:

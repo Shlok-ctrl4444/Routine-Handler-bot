@@ -75,13 +75,14 @@ export function Chat() {
           {connected && !messages.length && !thinking && (
             <p className="empty">
               {routine?.items.length
-                ? "Ask what's next, add a task, or change your routine."
+                ? "Talk about anything, ask what's next, or change your routine."
                 : 'Tell me about a usual day with times. For example: I wake at 7, work from 9 to 5 and go to bed at 11.'}
             </p>
           )}
           {messages.map((m) => (
             <div key={m.id} className={`message ${m.role}`}>
               {m.content}
+              {m.source === 'cloud' && <small>Answered by {routine?.cloud.name ?? 'the cloud'}</small>}
               {m.stopped && <small>Stopped</small>}
             </div>
           ))}
@@ -89,6 +90,11 @@ export function Chat() {
         </div>
         {page === 'chat' && routine?.draft && !thinking && (
           <DraftCard draft={routine.draft} saved={routine.items} change={send} onEdit={() => setPage('routine')} />
+        )}
+        {page === 'chat' && routine?.cloud.on && (
+          <p className="hint">
+            {routine.cloud.problem ? `${routine.cloud.problem} The local model is answering.` : `Cloud chat is on (${routine.cloud.name}).`}
+          </p>
         )}
         {page === 'routine' && lastAlert && <p role="alert">{lastAlert}</p>}
         {player && <SoundPrompt player={player} />}

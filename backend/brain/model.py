@@ -50,7 +50,7 @@ class LocalModel:
         raise ModelError("The model did not load within a minute.")
 
     async def reply(self, messages: list[dict]) -> AsyncIterator[str]:
-        body = {"messages": messages, "max_tokens": 400, "temperature": 0.5, "stream": True, "id_slot": 0,
+        body = {"messages": messages, "max_tokens": 600, "temperature": 0.6, "stream": True, "id_slot": 0,
                 "chat_template_kwargs": {"enable_thinking": False}}
         try:
             async with self.http.stream("POST", "/v1/chat/completions", json=body) as response:

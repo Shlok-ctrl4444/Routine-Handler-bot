@@ -144,10 +144,12 @@ class Routine:
 
     # Facts
     def facts(self) -> list[dict]:
-        return self._all("SELECT id, text FROM facts ORDER BY id")
+        """noticed is the day it came up in conversation, or None when the user asked to remember it. day is when it happens."""
+        return self._all("SELECT id, text, noticed, day FROM facts ORDER BY id")
 
-    def add_fact(self, text: str):
-        self._write("INSERT OR IGNORE INTO facts (text) VALUES (?)", short(text))
+    def add_fact(self, text: str, noticed: date | None = None, day: date | None = None):
+        self._write("INSERT OR IGNORE INTO facts (text, noticed, day) VALUES (?, ?, ?)", short(text),
+                    noticed and noticed.isoformat(), day and day.isoformat())
 
     def delete_fact(self, fact: int):
         self._write("DELETE FROM facts WHERE id = ?", fact)

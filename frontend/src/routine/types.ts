@@ -18,14 +18,32 @@ export type CalendarChange = { type: 'calendar' } & (
   | { action: 'refresh' | 'disconnect' }
 );
 
+export type CloudState = {
+  name: string;
+  connected: boolean;
+  on: boolean;
+  shares: boolean;
+  /** Answers left today, once the provider has said so. */
+  left: number | null;
+  problem: string;
+};
+export type CloudChange = { type: 'cloud' } & (
+  | { action: 'connect'; key: string }
+  | { action: 'turn'; on?: 'on' | 'off'; shares?: 'on' | 'off' }
+  | { action: 'forget' }
+);
+
 export type RoutineState = {
+  cloud: CloudState;
+  /** Whether it remembers things the user mentions in passing. */
+  notices: boolean;
   calendar: CalendarState;
   items: Item[];
   /** A changed table waiting for the user's yes. */
   draft: Item[] | null;
   tasks: Task[];
   settings: Settings;
-  facts: { id: number; text: string }[];
+  facts: { id: number; text: string; noticed: string | null }[];
   today: string;
   /** Ids of today's finished activities. */
   done: number[];
@@ -33,13 +51,13 @@ export type RoutineState = {
 
 export type RoutineChange = { type: 'routine' } & (
   | { action: 'save'; items: Item[] }
-  | ({ action: 'settings' } & Partial<Settings>)
+  | ({ action: 'settings'; notices?: 'on' | 'off' } & Partial<Settings>)
   | { action: 'discard' }
   | { action: 'mark'; id: number; done: boolean }
   | { action: 'add_task'; text: string; day: string | null }
   | { action: 'finish_task' | 'delete_task' | 'delete_fact'; id: number }
 );
-export type Change = (change: RoutineChange | CalendarChange) => boolean;
+export type Change = (change: RoutineChange | CalendarChange | CloudChange) => boolean;
 
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
