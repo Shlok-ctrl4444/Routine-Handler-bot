@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react()],
+  base: './', // the Android app loads the page from its own files
   // three.js is about 600 kB and loads after the chat.
   build: { chunkSizeWarningLimit: 800 },
   // The character lives in ../avatar.

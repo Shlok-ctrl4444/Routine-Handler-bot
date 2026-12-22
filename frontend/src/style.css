@@ -67,3 +67,17 @@ a { color: #7fe3ff; }
 select { flex: 1; min-width: 0; min-height: 44px; font: inherit; color: inherit; background: #13222c; border: 1px solid #37505f; border-radius: 10px; padding: 8px 10px; }
 ol.hint li { display: list-item; padding: 0; border: 0; background: none; }
 ol.hint { list-style: decimal; }
+.popup { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; border-radius: 24px 24px 0 0; background: #0a1424; }
+.popup .avatar { flex: 1; min-height: 180px; }
+.popup section { padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; max-height: 62%; }
+.popup .answer { margin: 0; min-height: 28px; font-size: 18px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.popup .talk { flex: 1 1 100%; }
+.popup .actions button:not(.talk) { flex: 1; }
+.phone .app { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.phone main { padding: 10px 12px; }
+.phone nav { margin-left: 0; }
+.phone .app h1 { display: none; }
+.phone .app .status:empty { min-height: 0; }
+.phone .app { grid-template-rows: 32dvh minmax(0, 1fr); }
+.phone .on-routine, .phone .on-phone { grid-template-rows: 16dvh minmax(0, 1fr); }
+.phone .on-routine main > form, .phone .on-phone main > form, .phone .on-routine .talk, .phone .on-phone .talk { display: none; }

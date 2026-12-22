@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CalendarChange, CloudChange, RoutineChange, RoutineState } from '../routine/types';
 import { popUp } from '../routine/PopUps';
+import { phone, PhoneSocket } from '../phone/phone';
 import { Player } from '../voice/player';
 
 export type Message = { id: number; role: 'user' | 'assistant'; content: string; stopped: boolean; source: 'routine' | 'local' | 'cloud' | null };
@@ -31,16 +32,16 @@ export function useChat() {
   const [error, setError] = useState('');
   const [lastAlert, setLastAlert] = useState('');
   const [routine, setRoutine] = useState<RoutineState | null>(null);
-  const socket = useRef<WebSocket | null>(null);
+  const socket = useRef<WebSocket | PhoneSocket | null>(null);
 
   useEffect(() => {
     let closed = false;
     let retry = 0;
     const connect = () => {
-      const ws = new WebSocket(`ws://${location.host}/ws`);
+      const ws = phone ? new PhoneSocket() : new WebSocket(`ws://${location.host}/ws`);
       ws.binaryType = 'arraybuffer';
       socket.current = ws;
-      ws.onmessage = (event) => {
+      ws.onmessage = (event: { data: string | ArrayBuffer }) => {
         if (event.data instanceof ArrayBuffer) {
           speaker.current?.play(event.data);
           return;
@@ -100,6 +101,9 @@ export function useChat() {
       speaker.current = null;
     };
   }, []);
+
+  // While it speaks, the phone must not take its voice for the user's.
+  useEffect(() => phone?.playing(playing), [playing]);
 
   const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState !== WebSocket.OPEN) return false;

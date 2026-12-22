@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { phone } from '../phone/phone';
 import { CalendarSection } from './CalendarSection';
 import { CloudSection } from './CloudSection';
 import { PopUps } from './PopUps';
@@ -145,8 +146,14 @@ function Reminders({ settings, change }: { settings: Settings; change: Change })
         {briefing('morning', 'Morning briefing', '07:30')}
         {briefing('evening', 'Evening check-in', '21:00')}
       </ul>
-      <PopUps />
-      <p className="hint">Reminders work while Kronos is running and this page is open, even behind other windows.</p>
+      {phone ? (
+        <p className="hint">Reminders come as notifications, even when the app is closed.</p>
+      ) : (
+        <>
+          <PopUps />
+          <p className="hint">Reminders work while Kronos is running and this page is open, even behind other windows.</p>
+        </>
+      )}
     </section>
   );
 }

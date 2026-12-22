@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { phone } from '../phone/phone';
 import { sayDate, sayTime, type CalendarChange, type CalendarState } from './types';
 
 type Props = { calendar: CalendarState; change: (change: CalendarChange) => boolean };
@@ -37,7 +38,7 @@ export function CalendarSection({ calendar, change }: Props) {
           />
           <button disabled={!address.trim()}>Connect</button>
         </form>
-        <p className="hint">Anyone with this address can read your calendar, so don't share it. It is saved only on this computer.</p>
+        <p className="hint">Anyone with this address can read your calendar, so don't share it. It is saved only on this {phone ? 'phone' : 'computer'}.</p>
       </section>
     );
   }
@@ -47,7 +48,7 @@ export function CalendarSection({ calendar, change }: Props) {
     <section>
       <h2>Google Calendar</h2>
       <p className="hint">
-        Connected. Last read {sayDate(day)}, {sayTime(time)}, and again every 10 minutes.
+        Connected. Last read {sayDate(day)}, {sayTime(time)}, {phone ? 'and again when you open the app.' : 'and again every 10 minutes.'}
       </p>
       {calendar.problem && <p role="alert">{calendar.problem} Showing the events from the last read.</p>}
       {!calendar.events.length && <p className="hint">No events in the next 7 days.</p>}

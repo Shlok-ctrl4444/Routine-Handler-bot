@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from 'react';
+import { phone } from '../phone/phone';
 import type { Change, CloudState } from './types';
+
+const here = phone ? 'this phone' : 'this computer';
 
 /** The switch for the optional cloud model, and the box for its key. */
 export function CloudSection({ cloud, change }: { cloud: CloudState; change: Change }) {
@@ -15,8 +18,8 @@ export function CloudSection({ cloud, change }: { cloud: CloudState; change: Cha
       <section>
         <h2>Cloud chat (optional)</h2>
         <p className="hint">
-          A much larger model at {name} can answer everyday chat. Your routine, tasks and reminders are still handled on this computer.
-          Without it, everything stays here and the local model answers.
+          A much larger model at {name} can answer everyday chat. Your routine, tasks and reminders are still handled on {here}.{' '}
+          {phone ? 'Without it, I can only talk about your routine.' : 'Without it, everything stays here and the local model answers.'}
         </p>
         <ol className="hint">
           <li>
@@ -48,7 +51,7 @@ export function CloudSection({ cloud, change }: { cloud: CloudState; change: Cha
           />
           <button disabled={!key.trim()}>Connect</button>
         </form>
-        <p className="hint">The key works like a password. It is kept in this computer's password store and sent only to {name}.</p>
+        <p className="hint">The key works like a password. It is kept {phone ? 'encrypted on this phone' : "in this computer's password store"} and sent only to {name}.</p>
       </section>
     );
   }
@@ -81,13 +84,13 @@ export function CloudSection({ cloud, change }: { cloud: CloudState; change: Cha
       </ul>
       <p className="hint">
         {!cloud.on
-          ? 'Off. Nothing you say leaves this computer.'
+          ? `Off. Nothing you say leaves ${here}.`
           : cloud.shares
-            ? `${name} gets your recent chat, your name and the things above.`
-            : `${name} gets only messages the local assistant doesn't handle itself, and its own earlier answers.`}
+            ? `${name} gets your recent chat, your name and the things above.${phone ? ' It also helps to understand unusual wording.' : ''}`
+            : `${name} gets only messages Kronos doesn't handle itself, and its own earlier answers.`}
         {cloud.on && cloud.left !== null && ` ${cloud.left} answers left for now.`}
       </p>
-      {cloud.problem && <p role="alert">{cloud.problem} The local model is answering instead.</p>}
+      {cloud.problem && <p role="alert">{cloud.problem} {phone ? '' : 'The local model is answering instead.'}</p>}
       <div className="actions">
         <button onClick={() => change({ type: 'cloud', action: 'forget' })}>Remove the key</button>
       </div>
