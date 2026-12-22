@@ -2,3 +2,6 @@ fastapi==0.168.4
 uvicorn[standard]==0.58.0
 httpx==0.29.0
 pytest==9.2.0
+icalendar==7.3.3
+recurring-ical-events==3.10.3
+tzdata==2026.6

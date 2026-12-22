@@ -2,7 +2,24 @@ export type Item = { id: number | null; activity: string; days: string; start: s
 export type Settings = { name: string; morning: string; evening: string };
 export type Task = { id: number; text: string; day: string | null; time: string | null; remind: number };
 
+export type CalendarEvent = { key: string; title: string; start: string; end: string; all_day: number };
+export type CalendarState = {
+  connected: boolean;
+  /** When it was last read, as local time. */
+  updated: string;
+  remind: string;
+  problem: string;
+  /** Today and the next 7 days. */
+  events: CalendarEvent[];
+};
+export type CalendarChange = { type: 'calendar' } & (
+  | { action: 'connect'; address: string }
+  | { action: 'remind'; minutes: string }
+  | { action: 'refresh' | 'disconnect' }
+);
+
 export type RoutineState = {
+  calendar: CalendarState;
   items: Item[];
   /** A changed table waiting for the user's yes. */
   draft: Item[] | null;
@@ -22,7 +39,7 @@ export type RoutineChange = { type: 'routine' } & (
   | { action: 'add_task'; text: string; day: string | null }
   | { action: 'finish_task' | 'delete_task' | 'delete_fact'; id: number }
 );
-export type Change = (change: RoutineChange) => boolean;
+export type Change = (change: RoutineChange | CalendarChange) => boolean;
 
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 

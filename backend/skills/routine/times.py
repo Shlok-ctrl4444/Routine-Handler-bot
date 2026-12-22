@@ -197,3 +197,8 @@ def span(words: str, part: str | None = None, near: str | None = None) -> tuple[
         if not sure2 and h2 < 12 and end <= start:
             end = time(h2 + 12, m2)
     return start.strftime("%H:%M"), end and end.strftime("%H:%M")
+
+
+def label(i: dict) -> str:
+    """An activity's name inside a sentence. Calendar titles keep their capitals, which are often names."""
+    return i["activity"] if i.get("event") else i["activity"][:1].lower() + i["activity"][1:]

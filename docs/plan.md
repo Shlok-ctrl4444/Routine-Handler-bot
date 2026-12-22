@@ -25,7 +25,7 @@ Windows reports two memory positions with one filled. Intel requires [dual-chann
 **Assumptions, all easy to change:**
 
 - Push-to-talk first, with hands-free listening added later.
-- The user enters their own routine in the app, so no routine is built in. Connecting Notion is optional.
+- The user enters their own routine in the app, so no routine is built in. Connecting Google Calendar is optional.
 - Reminders work while the assistant is running and its browser tab is open.
 - Little React experience, so the frontend stays small and most logic lives in Python.
 
@@ -48,7 +48,7 @@ Text to speech · Kokoro, on CPU · sentence by sentence\
 Memory (SQLite) · routine entered by the user, tasks, saved facts · habit log and past conversations\
 Routine skill · schedule and tasks, · reminders, · habit log\
 Quant skill · later version, · added beside routine\
-Notion · optional: import a routine the user already keeps there
+Google Calendar · optional: read the events the user already keeps there
 
 **One spoken question, step by step:**
 
@@ -59,7 +59,7 @@ Notion · optional: import a routine the user already keeps there
 5. Each finished sentence becomes audio immediately, so speech starts before the full answer is ready.
 6. The browser plays the audio and measures its loudness. That loudness drives the glow, so light and voice share one clock.
 
-**What leaves the laptop:** nothing, unless the user connects Notion. Voice audio, conversations and saved facts stay in local files.
+**What leaves the laptop:** nothing, unless the user connects Google Calendar. Then the app asks Google for that calendar every 10 minutes and sends nothing else. Voice audio, conversations and saved facts stay in local files.
 
 **Reminders start from the backend.** A small scheduler checks for due items and sends a spoken message without waiting for a question. Browsers block sound until you click the page once, so the app opens with a Start button.
 
@@ -149,7 +149,7 @@ Nothing is saved until the user confirms the table, because a small model can mi
 
 **Memory** is a single SQLite file holding the schedule copy, tasks, reminders, habit log, saved facts and conversations. A settings page lists the saved facts, so you can correct or delete them.
 
-**Optional Notion import.** A user who already plans in Notion can import instead of typing. They need two databases, Routine (activity, days, start, end) and Tasks (task, due, status), shared with an [internal connection](https://developers.notion.com/docs/authorization). The token stays in a local `.env` file. Keep the import read-only at first, with new tasks and completed items saved locally.
+**Optional Google Calendar.** The user pastes their calendar's [secret iCal address](https://support.google.com/calendar/answer/37648), so no Google Cloud project or sign-in is needed. It is read-only: events join the schedule, free time, reminders and briefings, and nothing is written back. The address stays in the local database. Adding events from the assistant would need a Google sign-in, so it is left for later.
 
 ## Adding quant later as a skill
 
@@ -251,14 +251,14 @@ Test the laptop first, including the finished character, then build the assistan
    - Done when the first spoken word arrives within 2.5 seconds on most of 20 test questions.
 
      Phase 1 measured 3 to 8 seconds. To close the gap, recognise speech while the user is still talking, start with a short opening phrase, and compare Piper with Kokoro.
-5. **Reminders and briefings (done, except the Notion import).** Add the scheduler, morning briefing, evening check-in and the optional Notion import.
+5. **Reminders and briefings (done).** Add the scheduler, morning briefing, evening check-in and optional Google Calendar reading.
    - Done when a full day of reminders arrives on time, with none missed or repeated.
    - A simulated full day passed, including a closed page, a busy moment and midnight. A separate test covers restarts. Two real reminders arrived within a second or so of their time.
-   - The Notion import needs the user's own Notion connection, so it waits until someone wants it.
+   - Google Calendar replaced the planned Notion import at the user's request.
 6. **The character.** Load `avatar.glb`, connect the speech audio to its controller, and tune the glow, lighting and camera.
    - Done when all four states show correctly, the glow matches the voice by eye, and the page holds 30 fps while the assistant talks.
 
-**After version 1:** the quant skill, hands-free listening, writing back to Notion, and a desktop app so reminders work without a browser tab.
+**After version 1:** the quant skill, hands-free listening, adding events to Google Calendar, and a desktop app so reminders work without a browser tab.
 
 **Suggested project layout:**
 
@@ -268,7 +268,7 @@ assistant/
     main.py          FastAPI app and WebSocket
     speech/          speech to text, text to speech
     brain/           local model, context, skill loader
-    memory/          SQLite, Notion copy
+    memory/          SQLite
     scheduler.py     reminders and briefings
     skills/
       routine/       instructions, tools, tables

@@ -20,6 +20,7 @@ from backend.brain.model import ROOT, LocalModel, ModelError
 from backend.brain.prompt import build
 from backend.memory.store import Store
 from backend.skills.routine import reminders
+from backend.skills.routine.calendar import Calendar, CalendarError
 from backend.skills.routine.data import Routine
 from backend.skills.routine.skill import RoutineSkill
 from backend.voice.voice import HEARING_RATE, MAX_SECONDS, LocalVoice, Sentences
@@ -27,6 +28,7 @@ from backend.voice.voice import HEARING_RATE, MAX_SECONDS, LocalVoice, Sentences
 PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
 MAX_MESSAGE = 4000
 CHECK_SECONDS = 2  # how often reminders are looked at
+CALENDAR_SECONDS = 600  # how often Google Calendar is read
 # 5173 is the Vite development server.
 ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in (PORT, 5173)}
 
@@ -34,9 +36,9 @@ ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for po
 class Chat:
     """One open page. Runs at most one answer at a time."""
 
-    def __init__(self, socket: WebSocket, store: Store, model, voice, skill: RoutineSkill, turn: asyncio.Lock, pages: set):
+    def __init__(self, socket: WebSocket, store: Store, model, voice, skill: RoutineSkill, calendar: Calendar, turn: asyncio.Lock, pages: set):
         self.socket, self.store, self.model, self.voice, self.turn = socket, store, model, voice, turn
-        self.skill, self.pages = skill, pages
+        self.skill, self.calendar, self.pages = skill, calendar, pages
         self.answer: asyncio.Task | None = None
         self.last_used = time.monotonic()
 
@@ -56,8 +58,23 @@ class Chat:
         await self.send(type="history", messages=self.store.messages(self.conversation),
                         voice=self.voice is not None)
 
+    async def change_calendar(self, what: dict):
+        now, action = datetime.now(), what.get("action")
+        try:
+            if action == "connect":
+                await self.calendar.connect(what.get("address", ""), now)
+            elif action == "disconnect":
+                self.calendar.disconnect()
+            elif action == "refresh":
+                await self.calendar.refresh(now)
+            elif action == "remind":
+                self.calendar.set_reminder(str(what.get("minutes")))
+        except CalendarError as error:
+            await self.send(type="error", text=str(error))
+        await self.show_routine()
+
     async def show_routine(self, everywhere: bool = True):
-        state = self.skill.state(datetime.now())
+        state = {**self.skill.state(datetime.now()), "calendar": self.calendar.state(datetime.now())}
         for page in list(self.pages) if everywhere else [self]:
             await page.send(type="routine", **state)
 
@@ -197,6 +214,8 @@ class Chat:
                     if self.store.messages(self.conversation):
                         self.store.new_conversation()
                     await self.show_history()
+                elif kind == "calendar":
+                    await self.change_calendar(message)
                 elif kind == "routine":
                     try:
                         self.skill.change(message, datetime.now())
@@ -230,8 +249,20 @@ async def keep_checking(skill: RoutineSkill, pages: set[Chat]):
         await asyncio.sleep(CHECK_SECONDS)
 
 
-def create_app(store: Store, model, voice=None) -> FastAPI:
-    skill = RoutineSkill(Routine(store.db), model)
+async def keep_calendar_fresh(calendar: Calendar, pages: set[Chat]):
+    while True:
+        try:
+            await calendar.refresh(datetime.now())
+            for page in list(pages):
+                await page.show_routine(everywhere=False)
+        except Exception as error:
+            logging.error("Reading the calendar failed: %s", type(error).__name__)  # the details could hold the address
+        await asyncio.sleep(CALENDAR_SECONDS)
+
+
+def create_app(store: Store, model, voice=None, calendar_http=None) -> FastAPI:
+    data = Routine(store.db)
+    skill, calendar = RoutineSkill(data, model), Calendar(data, calendar_http)
     pages: set[Chat] = set()
 
     @asynccontextmanager
@@ -241,10 +272,12 @@ def create_app(store: Store, model, voice=None) -> FastAPI:
             await skill.warm_up()
             if voice:
                 await asyncio.to_thread(voice.load)
-            checking = asyncio.create_task(keep_checking(skill, pages))
+            loops = [asyncio.create_task(keep_checking(skill, pages)), asyncio.create_task(keep_calendar_fresh(calendar, pages))]
             yield
-            checking.cancel()
+            for loop in loops:
+                loop.cancel()
         finally:
+            await calendar.close()
             await model.close()
             store.close()
 
@@ -258,7 +291,7 @@ def create_app(store: Store, model, voice=None) -> FastAPI:
             await socket.close(1008)
             return
         await socket.accept()
-        await Chat(socket, store, model, voice, skill, turn, pages).run()
+        await Chat(socket, store, model, voice, skill, calendar, turn, pages).run()
 
     page = ROOT / os.environ.get("ASSISTANT_PAGE", "frontend/dist")
     if page.exists():

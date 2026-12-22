@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { RoutineChange, RoutineState } from '../routine/types';
+import type { CalendarChange, RoutineChange, RoutineState } from '../routine/types';
 import { popUp } from '../routine/PopUps';
 import { Player } from '../voice/player';
 
@@ -15,7 +15,7 @@ type ServerMessage =
   | ({ type: 'routine' } & RoutineState)
   | { type: 'error'; text: string };
 
-type ClientMessage = { type: 'text'; text: string } | { type: 'stop' } | { type: 'new' } | RoutineChange | ArrayBuffer;
+type ClientMessage = { type: 'text'; text: string } | { type: 'stop' } | { type: 'new' } | RoutineChange | CalendarChange | ArrayBuffer;
 
 /** Keeps one WebSocket open to the backend, reconnecting when it drops. */
 export function useChat() {
@@ -104,7 +104,7 @@ export function useChat() {
   const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState !== WebSocket.OPEN) return false;
     const sound = message instanceof ArrayBuffer;
-    if (sound || message.type !== 'routine') speaker.current?.halt();
+    if (sound || (message.type !== 'routine' && message.type !== 'calendar')) speaker.current?.halt();
     if (sound || message.type !== 'stop') setError('');
     socket.current.send(sound ? message : JSON.stringify(message));
     return true;

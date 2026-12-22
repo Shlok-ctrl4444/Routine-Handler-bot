@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from backend.skills.routine.data import Routine
-from backend.skills.routine.times import join, say_day, say_time
+from backend.skills.routine.times import join, label, say_day, say_time, say_wait
 
 # How long after its time something is still worth saying, for example when the page was closed.
 ACTIVITY_LASTS = timedelta(minutes=15)
@@ -35,6 +35,18 @@ def due(data: Routine, now: datetime) -> list[Alert]:
                 text = (f"{i['activity']} was planned for {say_time(i['start'])}." if now - at > LATE
                         else f"It's {say_time(i['start'])}, time for {name}.")
                 found.append((at, Alert(f"item:{i['id']}:{at.isoformat()}", text)))
+    before = data.get("calendar_remind")
+    if before.isdigit():
+        for e in data.events():
+            start = datetime.fromisoformat(e["start"])
+            if start - timedelta(minutes=int(before)) > now:
+                break  # sorted by start
+            if not e["all_day"] and now - start <= ACTIVITY_LASTS:
+                wait = round((start - now).total_seconds() / 60)
+                text = (f"{e['title']} was planned for {say_time(start.time())}." if now - start > LATE
+                        else f"{e['title']} starts now." if wait <= 0
+                        else f"{e['title']} starts at {say_time(start.time())}, in {say_wait(wait)}.")
+                found.append((start - timedelta(minutes=int(before)), Alert(f"event:{e['key']}", text)))
     settings = data.settings()
     for kind, write in (("morning", morning), ("evening", evening)):
         if settings[kind]:
@@ -53,14 +65,18 @@ def skip_past(data: Routine, now: datetime, before: set[str]):
 
 
 def plan(items: list[dict]) -> str:
-    return join([f"{i['activity'][:1].lower() + i['activity'][1:]} at {say_time(i['start'])}" for i in items])
+    return join([f"{label(i)} at {say_time(i['start'])}" for i in items])
 
 
 def morning(data: Routine, now: datetime, name: str) -> str:
-    items = [i for i in data.on(now.date()) if i["start"] >= now.strftime("%H:%M")]
+    agenda = data.agenda(now.date())
+    items = [i for i in agenda if i["start"] >= now.strftime("%H:%M")]
+    all_day = [i["activity"] for i in agenda if not i["start"]]
     tasks = [t["text"] for t in data.tasks() if t["day"] is None or t["day"] <= now.date().isoformat()]
     text = f"Good morning{f', {name}' if name else ''}. It's {now:%A} {now.day} {now:%B}. "
-    text += f"Ahead today: {plan(items)}." if items else "Nothing from your routine is ahead today."
+    text += f"Ahead today: {plan(items)}." if items else "Nothing is planned ahead today."
+    if all_day:
+        text += f" All day: {join(all_day)}."
     if tasks:
         text += f" Open task{'s' if len(tasks) > 1 else ''}: {join(tasks)}."
     return text
@@ -78,6 +94,6 @@ def evening(data: Routine, now: datetime, name: str) -> str:
         text += "Nothing from your routine was planned so far today."
     if finished:
         text += f" You also finished {join([t['text'] for t in finished])}."
-    if tomorrow := data.on(now.date() + timedelta(1)):
+    if tomorrow := [i for i in data.agenda(now.date() + timedelta(1)) if i["start"]]:
         text += f" Tomorrow starts with {plan(tomorrow[:1])}."
     return text

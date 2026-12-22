@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from backend.skills.routine import instructions, reminders
 from backend.skills.routine.data import Routine
 from backend.skills.routine.describe import describe_day, from_model, lasting
-from backend.skills.routine.times import (DAY, clocks, day_part, days, find_day, join, minutes, say_day, say_days, say_time,
+from backend.skills.routine.times import (DAY, clocks, day_part, days, find_day, join, label, minutes, say_day, say_days, say_time,
                                           say_wait, shift, span, when)
 
 YES = re.compile(r"\b(yes|yeah|yep|yup|sure|ok|okay|save|correct|confirm|perfect|looks good|that's right|go ahead)\b", re.I)
@@ -41,6 +41,9 @@ class RoutineSkill:
         items, tasks, facts, name = self.data.items(), self.data.tasks(), self.data.facts(), self.data.settings()["name"]
         lines = [f"The user's name is {name}."] if name else []
         lines += ["The user's routine:"] + [f"- {describe(i)}" for i in items] if items else ["The user has not given a routine yet."]
+        today = date.today()
+        if events := [e for e in self.data.events() if today.isoformat() < e["end"] and e["start"] < (today + timedelta(7)).isoformat()]:
+            lines += ["From their calendar:"] + [f"- {self._say_event(e, datetime.now())}" for e in events[:12]]
         if tasks:
             lines += ["Open tasks:"] + [f"- {t['text']}" for t in tasks[:15]]
         if facts:
@@ -99,12 +102,18 @@ class RoutineSkill:
             return f"name {m[1]}"
         if m := re.match(r"(?:please )?remember (?!to\b)(?:that )?(.+)", s, re.I | re.S):
             return f"remember {m[1].replace('|', ' ')}"
+        if re.match(r"(please )?(add|put|create|book|make)\b.*\bcalendar\b", s, re.I):
+            return "calendar"
+        if re.search(r"\b(calendar|meetings?|events?|appointments?)\b", s, re.I) and re.match(
+                r"(what|which|do i|have i|any|show|read|tell|list|is there|are there)", s, re.I):
+            return f"schedule {s.replace('|', ' ')}"
         if re.match(r"(what|which|list|show|read|tell|do i have)\b.*\b(reminders|tasks|to-?dos?|to-do list)\b", s, re.I):
             return "tasks"
         if m := re.match(r"(?:am i|will i be) (?:free|busy|available)\b(.*)", s, re.I):
             return f"free {m[1].strip(' ?').replace('|', ' ') or 'today'}"
         if re.match(r"(when|what time|(what|which) days?|how long) (do|does|is|are|am|will)\b", s, re.I):
-            known = [*self.data.items(), *({"activity": t["text"]} for t in self.data.tasks())]
+            known = [*self.data.items(), *({"activity": t["text"]} for t in self.data.tasks()),
+                     *({"activity": e["title"]} for e in self.data.events())]
             subject = re.sub(r"^(when|what time|what|which|how long)|\b(days?|does|is|are|am|will|get|finish|start|end|over)\b|[?|]",
                              " ", s, flags=re.I)
             if find(subject, known, "activity"):
@@ -171,27 +180,29 @@ class RoutineSkill:
     # Questions
     def _do_schedule(self, parts, message, now):
         day = find_day(parts[0], now)[0] or find_day(message, now)[0] or now.date()
-        items, tasks = self.data.on(day), self._tasks_on(day, now)
+        agenda, tasks = self.data.agenda(day), self._tasks_on(day, now)
+        items, all_day = [i for i in agenda if i["start"]], [i["activity"] for i in agenda if not i["start"]]
         name = say_day(day, now.date())
-        if not self.data.items() and not tasks:
+        if not self._has_plan() and not tasks:
             return Answer(NO_ROUTINE)
         text = f"{capital(name)} you have {join([slot(i) for i in items])}." if items else f"You have nothing planned {name}."
+        text += f" All day: {join(all_day)}." if all_day else ""
         return Answer(text + self._say_tasks(tasks, now))
 
     def _do_left(self, parts, message, now):
-        if not self.data.items():
+        if not self._has_plan():
             return Answer(NO_ROUTINE)
         clock = now.strftime("%H:%M")
-        items = [i for i in self.data.on(now.date()) if not i["done"] and (i["start"] > clock or ends_later(i, clock))]
+        items = [i for i in self.data.agenda(now.date()) if i["start"] and not i["done"] and (i["start"] > clock or ends_later(i, clock))]
         text = f"Still to come today: {join([slot(i) for i in items])}." if items else "Nothing else is planned today."
         return Answer(text + self._say_tasks(self._tasks_on(now.date(), now), now))
 
     def _do_next(self, parts, message, now):
-        if not self.data.items():
+        if not self._has_plan():
             return Answer(NO_ROUTINE)
         running = [i for start, end, i in self._blocks(now) if start <= now < end]
-        text = f"Right now it's {join([i['activity'].lower() + ' until ' + say_time(i['end']) for i in running])}. " if running else ""
-        coming = [(start, i["activity"].lower()) for start, _, i in self._blocks(now) if start > now]
+        text = f"Right now it's {join([label(i) + ' until ' + say_time(i['end']) for i in running])}. " if running else ""
+        coming = [(start, label(i)) for start, _, i in self._blocks(now) if start > now]
         coming += [(datetime.combine(date.fromisoformat(t["day"]), time.fromisoformat(t["time"])), t["text"])
                    for t in self.data.tasks() if t["day"] and t["time"]]
         coming = sorted(c for c in coming if c[0] > now)
@@ -208,10 +219,13 @@ class RoutineSkill:
             return Answer(" ".join(f"{describe(i)}{length(i)}." for i in items))
         if tasks := find(parts[0], self.data.tasks(), "text"):
             return Answer(" ".join(f"{self._say_task(t, now)}." for t in tasks))
-        return Answer(f"I don't see {parts[0]} in your routine or tasks." if self.data.items() else NO_ROUTINE)
+        ahead = [e for e in self.data.events() if e["end"] > now.isoformat()]
+        if events := find(parts[0], ahead, "title"):
+            return Answer(f"{self._say_event(events[0], now)}.")
+        return Answer(f"I don't see {parts[0]} in your routine, tasks or calendar." if self._has_plan() else NO_ROUTINE)
 
     def _do_free(self, parts, message, now):
-        if not self.data.items():
+        if not self._has_plan():
             return Answer(NO_ROUTINE)
         day, clock = when(parts[0], now)
         if clock is None:
@@ -363,25 +377,47 @@ class RoutineSkill:
         return self._propose([i for i in table if i is not items[0]],
                              f"I'll take {describe(items[0], False)} out of your routine. Shall I save that?")
 
+    def _do_calendar(self, parts, message, now):
+        return Answer("I can only read your Google Calendar, not change it. I can save it as a task or a reminder here instead."
+                      if self.data.get("calendar_address") else
+                      "I can't add calendar events. You can connect Google Calendar on the My routine page, so I can read yours.")
+
     # Helpers that need the data
+    def _has_plan(self) -> bool:
+        return bool(self.data.items() or self.data.get("calendar_address"))
+
+    def _say_event(self, e: dict, now: datetime) -> str:
+        start, end = datetime.fromisoformat(e["start"]), datetime.fromisoformat(e["end"])
+        day = say_day(start.date(), now.date())
+        if e["all_day"]:
+            return f"{e['title']} is {day}, all day"
+        return f"{e['title']} is " + (f"from {say_time(start.time())} to {say_time(end.time())} " if end > start
+                                      else f"at {say_time(start.time())} ") + day
+
     def _blocks(self, around: datetime):
-        """Activities from the day before to a week after, as real start and end times."""
+        """Activities and calendar events from the day before to a week after, as real start and end times."""
         for back in range(-1, 8):
             day = around.date() + timedelta(back)
             for i in self.data.on(day):
                 start = datetime.combine(day, time.fromisoformat(i["start"]))
                 end = datetime.combine(day, time.fromisoformat(i["end"])) if i["end"] else start
                 yield start, end + timedelta(1) if end < start else end, i
+        first, last = around - timedelta(2), around + timedelta(8)
+        for e in self.data.events():
+            start, end = datetime.fromisoformat(e["start"]), datetime.fromisoformat(e["end"])
+            if not e["all_day"] and e["busy"] and end >= first and start <= last:  # "free" events don't take up time
+                yield start, end, {"event": e, "activity": e["title"], "start": e["start"][11:],
+                                   "end": e["end"][11:] if end > start else None}
 
     def _gaps(self, day: date, now: datetime) -> str:
-        blocks = sorted((s, e, i["activity"]) for s, e, i in self._blocks(datetime.combine(day, time())) if s.date() == day)
+        blocks = sorted((s, e) for s, e, i in self._blocks(datetime.combine(day, time())) if s.date() == day or s < datetime.combine(day, time()) < e and i.get("event"))
         name = say_day(day, now.date())
         if not blocks:
             return f"You have nothing planned {name}, so you're free all day."
         gaps, until = [], blocks[0][0]
         if day == now.date():
             until = max(until, now.replace(second=0, microsecond=0))
-        for start, end, _ in blocks:
+        for start, end in blocks:
             if start - until >= timedelta(minutes=30):
                 gaps.append(f"from {say_time(until.time())} to {say_time(start.time())}")
             until = max(until, end)
@@ -410,7 +446,7 @@ def ends_later(i: dict, clock: str) -> bool:
 
 def slot(i: dict) -> str:
     done = " (done)" if i.get("done") else ""
-    return i["activity"].lower() + (f" from {say_time(i['start'])} to {say_time(i['end'])}" if i["end"] else f" at {say_time(i['start'])}") + done
+    return label(i) + (f" from {say_time(i['start'])} to {say_time(i['end'])}" if i["end"] else f" at {say_time(i['start'])}") + done
 
 
 def describe(i: dict, starts_sentence: bool = True) -> str:

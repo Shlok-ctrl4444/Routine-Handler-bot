@@ -21,6 +21,9 @@ class Routine:
                 remind INTEGER NOT NULL DEFAULT 0, done TEXT);
             CREATE TABLE IF NOT EXISTS facts (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS announced (key TEXT PRIMARY KEY, at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS events (
+                key TEXT PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
+                all_day INTEGER NOT NULL, busy INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
         if "remind" not in {row["name"] for row in db.execute("PRAGMA table_info(routine)")}:
@@ -110,7 +113,14 @@ class Routine:
 
     def settings(self) -> dict:
         """The user's name and briefing times. Empty means not set."""
-        return {"name": "", "morning": "", "evening": "", **{r["name"]: r["value"] for r in self._all("SELECT * FROM settings")}}
+        return {name: self.get(name) for name in ("name", "morning", "evening")}
+
+    def get(self, name: str) -> str:
+        rows = self._all("SELECT value FROM settings WHERE name = ?", name)
+        return rows[0]["value"] if rows else ""
+
+    def put(self, name: str, value: str):
+        self._write("INSERT INTO settings VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", name, value)
 
     def set(self, name: str, value: str):
         value = re.sub(r"\s+", " ", str(value or "")).strip()[:40]
@@ -118,7 +128,28 @@ class Routine:
             raise ValueError("Unknown setting.")
         if name != "name" and value and not CLOCK.fullmatch(value):
             raise ValueError("Check the briefing time.")
-        self._write("INSERT INTO settings VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", name, value)
+        self.put(name, value)
+
+    # Events copied from Google Calendar
+    def events(self) -> list[dict]:
+        return self._all("SELECT * FROM events ORDER BY start, title")
+
+    def replace_events(self, events: list[dict]):
+        with self.db:
+            self.db.execute("DELETE FROM events")
+            self.db.executemany("INSERT INTO events VALUES (:key, :title, :start, :end, :all_day, :busy)", events)
+
+    def agenda(self, day: date) -> list[dict]:
+        """The routine and the calendar together for one day, by start time. All-day events have no start."""
+        rows, iso = self.on(day), day.isoformat()
+        for e in self._all("SELECT * FROM events WHERE start < ? AND (end > ? OR start >= ?) ORDER BY start",
+                           (day + timedelta(1)).isoformat(), iso, iso):
+            if e["all_day"]:
+                rows.append({"event": e, "activity": e["title"], "start": "", "end": None, "done": False})
+            elif e["start"][:10] == iso:
+                rows.append({"event": e, "activity": e["title"], "start": e["start"][11:],
+                             "end": e["end"][11:] if e["end"] > e["start"] else None, "done": False})
+        return sorted(rows, key=lambda r: r["start"])
 
     # Facts
     def facts(self) -> list[dict]:

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { CalendarSection } from './CalendarSection';
 import { PopUps } from './PopUps';
 import { DAY_NAMES, sayDate, sayTime, sayTimes, weekday, type Change, type Item, type RoutineState, type Settings } from './types';
 
@@ -9,6 +10,7 @@ export function RoutinePage({ routine, change }: Props) {
   const [task, setTask] = useState('');
   const [day, setDay] = useState('');
   const now = items.filter((item) => item.days.includes(weekday(today)));
+  const events = routine.calendar.events.filter((e) => e.start.slice(0, 10) <= today);
 
   const addTask = (event: FormEvent) => {
     event.preventDefault();
@@ -22,7 +24,7 @@ export function RoutinePage({ routine, change }: Props) {
     <div className="routine">
       <section>
         <h2>Today, {sayDate(today)}</h2>
-        {!now.length && <p className="hint">Nothing from your routine today.</p>}
+        {!now.length && !events.length && <p className="hint">Nothing planned today.</p>}
         <ul>
           {now.map((item) => (
             <li key={item.id}>
@@ -35,6 +37,12 @@ export function RoutinePage({ routine, change }: Props) {
                 {item.activity}
               </label>
               <span className="hint">{sayTimes(item)}</span>
+            </li>
+          ))}
+          {events.map((e) => (
+            <li key={e.key}>
+              <span className="grow">{e.title}</span>
+              <span className="hint">Calendar, {e.all_day ? 'all day' : sayTime(e.start.slice(11))}</span>
             </li>
           ))}
         </ul>
@@ -66,6 +74,8 @@ export function RoutinePage({ routine, change }: Props) {
           <button disabled={!task.trim()}>Add</button>
         </form>
       </section>
+
+      <CalendarSection calendar={routine.calendar} change={change} />
 
       <Reminders settings={routine.settings} change={change} />
 
