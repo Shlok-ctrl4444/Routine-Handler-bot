@@ -5,7 +5,7 @@ import threading
 SPEAKING_RATE = 24000  # samples per second sent to the page
 HEARING_RATE = 16000  # samples per second expected from the page
 MAX_SECONDS = 60
-VOICE = "am_fenrir"  # one of Kokoro's voices; am_eric sounds younger still, am_michael older
+VOICE = {"am_fenrir": 0.6, "am_michael": 0.4}  # a blend of Kokoro's voices; more am_michael sounds older
 
 
 class Sentences:
@@ -53,6 +53,7 @@ class LocalVoice:
         give_back.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
         session.run = lambda names, inputs, options=None: run(names, inputs, options or give_back)
         self.kokoro = Kokoro.from_session(session, str(self.models / "voices-v1.0.bin"))
+        self.style = sum(share * self.kokoro.get_voice_style(name) for name, share in VOICE.items())
         self.speak("Ready.")  # the first run is slow, so do it before the user waits for it
         path, arch = get_model_for_language("en")
         self.moonshine = Transcriber(model_path=path, model_arch=arch)
@@ -61,7 +62,7 @@ class LocalVoice:
         """Returns 16-bit mono sound at SPEAKING_RATE."""
         import numpy as np
         with self.speaking:
-            audio, _ = self.kokoro.create(text, voice=VOICE)
+            audio, _ = self.kokoro.create(text, voice=self.style)
         return (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
 
     def hear(self, sound: bytes) -> str:

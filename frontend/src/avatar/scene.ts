@@ -16,6 +16,34 @@ const modelUrl = Object.values(people)[0] ?? firstModel;
 /** Phase 1 showed that drawing faster than this slows the language model. */
 const FRAME_MS = 1000 / 30;
 
+/**
+ * The man's skin is one photo projected from the front, so his mouth would also show on the back of his head.
+ * Behind the ears this paints plain skin instead. The inside is dark, so gaps under the hair don't show the background.
+ */
+function coverBack(model: THREE.Object3D) {
+  model.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o.material.name !== 'skin') return;
+    const skin: THREE.MeshStandardMaterial = o.material;
+    skin.side = THREE.DoubleSide;
+    skin.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vDepth;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDepth = position.z;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vDepth;\nconst vec3 PLAIN = vec3(0.40, 0.19, 0.11);')
+        .replace('#include <map_fragment>', `
+          #include <map_fragment>
+          float back = 1.0 - smoothstep(-0.005, 0.03, vDepth);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * PLAIN, back);
+          if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.0);`)
+        .replace('#include <emissivemap_fragment>', `
+          #include <emissivemap_fragment>
+          totalEmissiveRadiance = mix(totalEmissiveRadiance, emissive * PLAIN * 0.8, back);
+          if (!gl_FrontFacing) totalEmissiveRadiance = vec3(0.0);`);
+    };
+  });
+}
+
 /** Dark blue, a little lighter behind the head. */
 function backdrop() {
   const canvas = document.createElement('canvas');
@@ -64,9 +92,6 @@ export async function createScene(host: HTMLElement) {
   orbit.minDistance = 0.6;
   orbit.maxDistance = 3.5;
   orbit.maxPolarAngle = 1.75;
-  // The model was made from a front view, so the sides and back are guesses.
-  orbit.maxAzimuthAngle = Math.PI / 4;
-  orbit.minAzimuthAngle = -Math.PI / 4;
 
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
@@ -96,6 +121,7 @@ export async function createScene(host: HTMLElement) {
   let avatar: AvatarController;
   try {
     const { scene: model } = await new GLTFLoader().loadAsync(modelUrl);
+    if (modelUrl !== firstModel) coverBack(model);
     scene.add(model);
     avatar = new AvatarController(model);
   } catch (error) {
