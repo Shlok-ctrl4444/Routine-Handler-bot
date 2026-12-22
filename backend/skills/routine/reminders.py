@@ -37,11 +37,9 @@ def due(data: Routine, now: datetime) -> list[Alert]:
                 found.append((at, Alert(f"item:{i['id']}:{at.isoformat()}", text)))
     before = data.get("calendar_remind")
     if before.isdigit():
-        for e in data.events():
+        for e in data.events_starting(now - ACTIVITY_LASTS, now + timedelta(minutes=int(before))):
             start = datetime.fromisoformat(e["start"])
-            if start - timedelta(minutes=int(before)) > now:
-                break  # sorted by start
-            if not e["all_day"] and now - start <= ACTIVITY_LASTS:
+            if now - start <= ACTIVITY_LASTS:
                 wait = round((start - now).total_seconds() / 60)
                 text = (f"{e['title']} was planned for {say_time(start.time())}." if now - start > LATE
                         else f"{e['title']} starts now." if wait <= 0
@@ -51,7 +49,7 @@ def due(data: Routine, now: datetime) -> list[Alert]:
     for kind, write in (("morning", morning), ("evening", evening)):
         if settings[kind]:
             at = datetime.combine(now.date(), time.fromisoformat(settings[kind]))
-            if timedelta(0) <= now - at <= BRIEFING_LASTS:
+            if timedelta(0) <= now - at <= BRIEFING_LASTS and not data.announced(f"{kind}:{at.isoformat()}"):
                 found.append((at, Alert(f"{kind}:{at.isoformat()}", write(data, now, settings["name"]))))
     return [alert for _, alert in sorted(found, key=lambda f: f[0]) if not data.announced(alert.key)]
 

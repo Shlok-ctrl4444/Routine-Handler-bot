@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.brain.model import ROOT, LocalModel, ModelError
 from backend.brain.prompt import build
+from backend.memory.database import transaction
 from backend.memory.store import Store
 from backend.skills.routine import reminders
 from backend.skills.routine.calendar import Calendar, CalendarError
@@ -80,7 +81,7 @@ class Chat:
 
     async def think(self, conversation: int):
         """Yields the answer to the newest message: from the routine skill if it can, else from the model."""
-        history, now = self.store.messages(conversation), datetime.now()
+        history, now = self.store.recent(conversation), datetime.now()
         previous = history[-2]["content"] if len(history) > 1 else ""
         if answer := await self.skill.answer(history[-1]["content"], previous, now, history[:-1]):
             if answer.changed:
@@ -155,14 +156,13 @@ class Chat:
     def busy(self) -> bool:
         return self.answer is not None and not self.answer.done()
 
-    async def announce(self, text: str):
-        """Says something the user did not ask for: a reminder or a briefing."""
-        message = self.store.add(self.conversation, "assistant", text)
+    async def announce(self, message: dict):
+        """Says something the user did not ask for: a reminder or a briefing, already saved."""
         for page in list(self.pages):
             if page.conversation == self.conversation:
                 await page.send(type="alert", message=message, aloud=page is self)
         if self.voice:
-            self.answer = asyncio.create_task(self.read_out(text))
+            self.answer = asyncio.create_task(self.read_out(message["content"]))
 
     async def read_out(self, text: str):
         cutter, sentences = Sentences(), asyncio.Queue()
@@ -211,7 +211,7 @@ class Chat:
                     await self.stop()
                 elif kind == "new":
                     await self.stop()
-                    if self.store.messages(self.conversation):
+                    if self.store.recent(self.conversation):
                         self.store.new_conversation()
                     await self.show_history()
                 elif kind == "calendar":
@@ -236,8 +236,12 @@ async def check_reminders(skill: RoutineSkill, pages: set[Chat], now: datetime):
     page = max(pages, key=lambda p: p.last_used, default=None)
     if page is None or page.busy:
         return
-    if texts := [a.text for a in reminders.due(skill.data, now) if skill.data.claim(a.key, now)]:
-        await page.announce(" ".join(texts))
+    if alerts := reminders.due(skill.data, now):
+        with transaction(skill.data.db):  # so a reminder never counts as given without being in the chat
+            texts = [a.text for a in alerts if skill.data.claim(a.key, now)]
+            message = page.store.add(page.conversation, "assistant", " ".join(texts)) if texts else None
+        if message:
+            await page.announce(message)
 
 
 async def keep_checking(skill: RoutineSkill, pages: set[Chat]):
@@ -302,6 +306,7 @@ def create_app(store: Store, model, voice=None, calendar_http=None) -> FastAPI:
 def main():
     url = f"http://127.0.0.1:{PORT}/"
     store = Store(os.environ.get("ASSISTANT_DB", ROOT / "data/assistant.db"))
+    store.look_after()
     server = uvicorn.Server(uvicorn.Config(
         create_app(store, LocalModel(port=PORT + 1, url=os.environ.get("ASSISTANT_MODEL_URL")),
                    LocalVoice(ROOT / "models") if "--voice" in sys.argv else None),

@@ -19,9 +19,10 @@ def item(activity, start, days="0123456", remind=1, end=None):
 
 class Page:
     """Stands in for an open page and records what it was told."""
-    last_used, busy = 0, False
-    def __init__(self): self.said = []
-    async def announce(self, text): self.said.append((self.now, text))
+    last_used, busy, conversation = 0, False, 1
+    def __init__(self): self.said, self.store = [], self
+    def add(self, conversation, role, text): return {"content": text}
+    async def announce(self, message): self.said.append((self.now, message["content"]))
 
 
 def run(skill, page, start, end, step=2, closed=(), busy=()):

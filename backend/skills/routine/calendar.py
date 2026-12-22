@@ -9,6 +9,7 @@ from urllib.parse import unquote
 
 import httpx
 
+from backend.memory.database import transaction
 from backend.skills.routine.data import Routine
 
 ADDRESS = re.compile(r"https://calendar\.google\.com/calendar/ical/([^/\s?#]+)/(?:private-[^/\s?#]+|public)/(?:basic|full)\.ics")
@@ -105,8 +106,9 @@ class Calendar:
             self._keep(events, now)
 
     def _keep(self, events: list[dict], now: datetime):
-        self.data.replace_events(events)
-        self.data.put("calendar_updated", now.isoformat(timespec="minutes"))
+        with transaction(self.data.db):
+            self.data.replace_events(events)
+            self.data.put("calendar_updated", now.isoformat(timespec="minutes"))
         self.problem = ""
 
     async def _fetch(self, address: str, now: datetime) -> list[dict]:

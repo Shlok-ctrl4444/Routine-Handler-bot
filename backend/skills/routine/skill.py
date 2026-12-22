@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+from backend.memory.database import transaction
 from backend.skills.routine import instructions, reminders
 from backend.skills.routine.calendar import DAYS_AHEAD
 from backend.skills.routine.data import Routine
@@ -158,11 +159,12 @@ class RoutineSkill:
         if clock and action != "task" and datetime.combine(day, clock) <= now:
             return self._ask(f"{capital(say_time(clock))}{name} has already passed. When should I remind you?", action, text, now)
         task = {"text": text, "day": day and day.isoformat(), "time": clock and clock.strftime("%H:%M")}
-        for t in self.data.tasks():
-            if (day or clock) and not t["day"] and not t["time"] and name_words(t["text"]) == name_words(text):
-                self.data.delete_task(t["id"])  # the same thing, now with a time
         self.topic = text, now
-        self.last_task = self.data.add_task(text, day, task["time"], action != "task")
+        with transaction(self.data.db):
+            for t in self.data.tasks():
+                if (day or clock) and not t["day"] and not t["time"] and name_words(t["text"]) == name_words(text):
+                    self.data.delete_task(t["id"])  # the same thing, now with a time
+            self.last_task = self.data.add_task(text, day, task["time"], action != "task")
         if action != "task":
             return Answer(f"Saved: {self._say_task(task, now)}. I'll remind you as long as the assistant is open.", True)
         return Answer(f"Added to your tasks: {self._say_task(task, now)}.", True)

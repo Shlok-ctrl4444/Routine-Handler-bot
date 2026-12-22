@@ -3,37 +3,23 @@ import re
 import sqlite3
 from datetime import date, datetime, timedelta
 
+from backend.memory.database import prepare, transaction
+
 MAX_ITEMS = 60
+EVENT = "key, title, start, end, all_day, busy"
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
 class Routine:
     def __init__(self, db: sqlite3.Connection):
         self.db = db
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS routine (
-                id INTEGER PRIMARY KEY, activity TEXT NOT NULL, days TEXT NOT NULL,
-                start TEXT NOT NULL, end TEXT, since TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS habit_log (
-                item INTEGER NOT NULL REFERENCES routine(id) ON DELETE CASCADE, day TEXT NOT NULL, PRIMARY KEY (item, day));
-            CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY, text TEXT NOT NULL, day TEXT, time TEXT,
-                remind INTEGER NOT NULL DEFAULT 0, done TEXT);
-            CREATE TABLE IF NOT EXISTS facts (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
-            CREATE TABLE IF NOT EXISTS announced (key TEXT PRIMARY KEY, at TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS events (
-                key TEXT PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
-                all_day INTEGER NOT NULL, busy INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
-        """)
-        if "remind" not in {row["name"] for row in db.execute("PRAGMA table_info(routine)")}:
-            db.execute("ALTER TABLE routine ADD COLUMN remind INTEGER NOT NULL DEFAULT 0")  # files from phase 3
+        prepare(db)
 
     def _all(self, sql: str, *values) -> list[dict]:
         return [dict(row) for row in self.db.execute(sql, values)]
 
     def _write(self, sql: str, *values) -> int:
-        with self.db:
+        with transaction(self.db):
             return self.db.execute(sql, values).lastrowid
 
     # Routine
@@ -49,8 +35,8 @@ class Routine:
         items = [clean(i) for i in items]
         if len(items) > MAX_ITEMS:
             raise ValueError(f"Please keep the routine under {MAX_ITEMS} activities.")
-        kept = {i["id"] for i in self.items()}
-        with self.db:
+        with transaction(self.db):
+            kept = {i["id"] for i in self.items()}
             for gone in kept - {i["id"] for i in items}:
                 self.db.execute("DELETE FROM habit_log WHERE item = ?", (gone,))
                 self.db.execute("DELETE FROM routine WHERE id = ?", (gone,))
@@ -87,7 +73,7 @@ class Routine:
 
     # Tasks and reminders
     def tasks(self) -> list[dict]:
-        return self._all("SELECT * FROM tasks WHERE done IS NULL ORDER BY day IS NULL, day, time IS NULL, time, id")
+        return self._all("SELECT id, text, day, time, remind, done FROM tasks WHERE done IS NULL ORDER BY day IS NULL, day, time IS NULL, time, id")
 
     def add_task(self, text: str, day: date | None = None, time: str | None = None, remind: bool = False) -> int:
         return self._write("INSERT INTO tasks (text, day, time, remind) VALUES (?, ?, ?, ?)", short(text),
@@ -97,7 +83,7 @@ class Routine:
         self._write("UPDATE tasks SET done = ? WHERE id = ?", now.isoformat(timespec="seconds"), task)
 
     def finished_tasks(self, since: date) -> list[dict]:
-        return self._all("SELECT * FROM tasks WHERE done >= ? ORDER BY done", since.isoformat())
+        return self._all("SELECT id, text, day, time, remind, done FROM tasks WHERE done >= ? ORDER BY done", since.isoformat())
 
     def delete_task(self, task: int):
         self._write("DELETE FROM tasks WHERE id = ?", task)
@@ -108,7 +94,7 @@ class Routine:
 
     def claim(self, key: str, now: datetime) -> bool:
         """True for the first caller only, even when two copies of the app share the file."""
-        with self.db:
+        with transaction(self.db):
             return self.db.execute("INSERT OR IGNORE INTO announced VALUES (?, ?)", (key, now.isoformat())).rowcount == 1
 
     def settings(self) -> dict:
@@ -132,17 +118,22 @@ class Routine:
 
     # Events copied from Google Calendar
     def events(self) -> list[dict]:
-        return self._all("SELECT * FROM events ORDER BY start, title")
+        return self._all(f"SELECT {EVENT} FROM events ORDER BY start, title")
+
+    def events_starting(self, first: datetime, last: datetime) -> list[dict]:
+        """Without all-day events, by start time. Goes by whole minutes, as events do."""
+        return self._all(f"SELECT {EVENT} FROM events WHERE start BETWEEN ? AND ? AND NOT all_day ORDER BY start, title",
+                         *(t.isoformat(timespec="minutes") for t in (first, last)))
 
     def replace_events(self, events: list[dict]):
-        with self.db:
+        with transaction(self.db):
             self.db.execute("DELETE FROM events")
-            self.db.executemany("INSERT INTO events VALUES (:key, :title, :start, :end, :all_day, :busy)", events)
+            self.db.executemany("INSERT INTO events (key, title, start, end, all_day, busy) VALUES (:key, :title, :start, :end, :all_day, :busy)", events)
 
     def agenda(self, day: date) -> list[dict]:
         """The routine and the calendar together for one day, by start time. All-day events have no start."""
         rows, iso = self.on(day), day.isoformat()
-        for e in self._all("SELECT * FROM events WHERE start < ? AND (end > ? OR start >= ?) ORDER BY start",
+        for e in self._all(f"SELECT {EVENT} FROM events WHERE start < ? AND (end > ? OR start >= ?) ORDER BY start",
                            (day + timedelta(1)).isoformat(), iso, iso):
             if e["all_day"]:
                 rows.append({"event": e, "activity": e["title"], "start": "", "end": None, "done": False})

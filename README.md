@@ -45,6 +45,16 @@ Reminders, a morning briefing and an evening check-in are spoken in the trial an
 
 The model sees what is saved and the last few messages, and only picks the action and the item. Python in [backend/skills/routine/](backend/skills/routine/) works out the days and times, and writes the answer. Changes to the routine wait for your yes, and the My routine page shows everything saved.
 
+## Your saved data
+
+Everything is in one SQLite file, `data/assistant.db`, on this computer only. The first start each day checks it and copies it to `data/backups/`, and the newest 7 daily copies are kept. The copies hold everything too, including the calendar address, so keep them private. To protect against a broken disk, copy the folder to another drive now and then.
+
+- Check it: `.venv\Scripts\python -m backend.memory.database check`
+- Back it up now: `.venv\Scripts\python -m backend.memory.database backup`
+- Go back to a copy (close the assistant first): `.venv\Scripts\python -m backend.memory.database restore data\backups\<file>`
+
+Don't copy `assistant.db` by hand while the assistant is running, because the newest changes may still be in the `-wal` file beside it. `.venv\Scripts\python -m benchmarks.database` times the database on made-up data.
+
 ## Tests
 
 To check the real model on 179 sample messages, run `.venv\Scripts\python -m backend.tests.eval_routine`, then again with `--fresh` and with `--context`, which tests whole conversations.
