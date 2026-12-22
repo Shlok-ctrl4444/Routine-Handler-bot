@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Assistant trial</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-columns:1fr minmax(320px,420px);background:#14212b;color:#e9f6fb;font:16px/1.45 system-ui,sans-serif}
+#stage{position:relative;overflow:hidden;min-height:0;min-width:0}canvas{display:block}
+#msg{position:absolute;left:20px;top:16px;margin:0;color:#9fb9c6}
+aside{display:flex;flex-direction:column;gap:12px;padding:16px;background:#0b151d;min-height:0}
+h1{font-size:20px;margin:0}small,#info{color:#9fb9c6;font-size:14px}
+#log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;min-height:80px}
+#log p{margin:0;padding:8px 12px;border-radius:10px;background:#13222c;white-space:pre-wrap;overflow-wrap:anywhere}#log .user{background:#1d4354;align-self:flex-end}
+textarea,input{width:100%;font:inherit;color:inherit;background:#13222c;border:1px solid #37505f;border-radius:10px;padding:10px}
+textarea{height:110px;resize:vertical}form{display:flex;gap:8px}.row{display:flex;gap:8px}
+button{font:inherit;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid #37505f;background:#13222c;color:inherit;cursor:pointer}
+#talk{flex:1;background:#38d6ff;color:#04202b;font-weight:600;touch-action:none}#talk.on{background:#ff8f6b}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid #38d6ff;outline-offset:2px}
+@media(max-width:760px){body{grid-template-columns:1fr;grid-template-rows:40vh 1fr}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head><body>
+<div id="stage"><p id="msg" role="status">Loading the character...</p></div>
+<aside><h1>Assistant trial</h1>
+<label>Your routine and tasks<textarea id="routine" placeholder="Type yours here, for example: 7:00 wake up, 9:00 study, 18:00 walk. Task: buy groceries."></textarea></label>
+<small>Kept only in this browser. This trial cannot save tasks or set reminders.</small>
+<div id="log" aria-live="polite"></div><div id="info"></div>
+<div class="row"><button id="talk">Hold to talk</button><button id="stop" disabled>Stop</button></div>
+<form id="form"><input id="text" placeholder="Or type a message" autocomplete="off" aria-label="Message"><button>Send</button></form></aside>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { AvatarController } from '/avatar/avatar-controller.js';
+
+const $ = (id) => document.getElementById(id), msg = $('msg');
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));          // keeps integrated graphics comfortable
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const stage = $('stage'); stage.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x14212b);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.38;
+const light = (c, i, x, y, z) => { const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); scene.add(l); };
+light(0xfff1e4, 1.5, -0.6, 1, 1.4); light(0x7fd0ff, 1, 1.3, 0.5, -0.9); light(0x7fd0ff, 0.9, -1.3, 0.5, -0.9);
+const voiceLight = new THREE.PointLight(0x38d6ff, 0, 1.5); voiceLight.position.set(0, 0.12, 0.32); scene.add(voiceLight);
+
+const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 10);
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.target.set(0, 0.265, 0); orbit.enablePan = false; orbit.enableDamping = true; orbit.minDistance = 0.6; orbit.maxDistance = 3.5; orbit.maxPolarAngle = 1.75;
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.45, 1.1);
+composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(new OutputPass());
+function size() {
+  const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
+  camera.aspect = w / h; const bar = 0; camera.setViewOffset(w, h, 0, bar * 0.4, w, h);
+  const d = Math.max(1.6 * h / (h - bar - 20), 1.1 / camera.aspect); camera.position.sub(orbit.target).setLength(d).add(orbit.target); camera.updateProjectionMatrix();
+}
+camera.position.set(0.25, 0.33, 1.7); size(); addEventListener('resize', size);
+
+
+let avatar, ctx, out, abort, playAt = 0, playing = new Set(), history = [];
+new GLTFLoader().load('/avatar/avatar.glb', (g) => { scene.add(g.scene); avatar = new AvatarController(g.scene); if (out) avatar.connect(ctx, out); msg.textContent = ''; }, undefined,
+  () => { msg.textContent = 'The character could not load. The chat still works.'; });
+const state = (s) => avatar?.setState(s);
+const routine = $('routine'); routine.value = localStorage.getItem('trial-routine') || '';
+routine.oninput = () => localStorage.setItem('trial-routine', routine.value);
+
+async function sound() {
+  if (!ctx) { ctx = new AudioContext(); out = ctx.createGain(); out.connect(ctx.destination); avatar?.connect(ctx, out); }
+  await ctx.resume();
+}
+const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+function say(b64) {
+  const pcm = new Int16Array(bytes(b64).buffer), buf = ctx.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const src = ctx.createBufferSource(); src.buffer = buf; src.connect(out);
+  playAt = Math.max(playAt, ctx.currentTime + 0.05); src.start(playAt); playAt += buf.duration;
+  playing.add(src); src.onended = () => { playing.delete(src); if (!playing.size && !abort) $('stop').disabled = true; };
+  state('idle');
+}
+function halt() { abort?.abort(); abort = null; for (const s of playing) s.stop(); playing.clear(); playAt = 0; state('idle'); $('stop').disabled = true; }
+$('stop').onclick = halt;
+function bubble(who, text) { const p = document.createElement('p'); p.className = who; p.textContent = text; $('log').append(p); p.scrollIntoView({ block: 'end' }); return p; }
+
+async function ask(body) {
+  halt(); await sound(); state('thinking'); $('stop').disabled = false; $('info').textContent = 'Thinking...';
+  const mine = abort = new AbortController(); let question = body.text, reply = '', p;
+  if (question) bubble('user', question);
+  try {
+    const r = await fetch('/ask', { method: 'POST', signal: mine.signal, body: JSON.stringify({ ...body, routine: routine.value, history }) });
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader(); let rest = '';
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      const lines = (rest + value).split('\n'); rest = lines.pop();
+      for (const e of lines.map((l) => JSON.parse(l))) {
+        if (mine.signal.aborted) return;
+        if (e.heard) { question = e.heard; bubble('user', question); }
+        if (e.token) { reply += e.token; (p ||= bubble('bot', '')).textContent = reply; p.scrollIntoView({ block: 'end' }); }
+        if (e.audio) say(e.audio);
+        if (e.error) { $('info').textContent = e.error; state('idle'); }
+        if (e.done) $('info').textContent = e.first_sound_s === null ? '' : `First sound after ${e.first_sound_s} s`;
+      }
+    }
+    if (reply) history = [...history, { role: 'user', content: question }, { role: 'assistant', content: reply }].slice(-6);
+  } catch (e) { if (e.name !== 'AbortError') { $('info').textContent = 'No answer from the assistant. Is it still running?'; state('idle'); } else $('info').textContent = 'Stopped.'; }
+  finally { if (abort === mine) { abort = null; if (!playing.size) $('stop').disabled = true; } }
+}
+$('form').onsubmit = (e) => { e.preventDefault(); const text = $('text').value.trim(); if (text) { $('text').value = ''; ask({ text }); } };
+
+let rec, held = false;
+async function begin() {
+  if (held) return; held = true; halt(); await sound();
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { held = false; $('info').textContent = 'Allow the microphone for this page, then hold the button again.'; return; }
+  if (!held) { stream.getTracks().forEach((t) => t.stop()); $('info').textContent = 'Microphone ready. Hold the button while you speak.'; return; }
+  const parts = []; rec = new MediaRecorder(stream); rec.ondataavailable = (e) => parts.push(e.data);
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    try {
+      const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await new Blob(parts).arrayBuffer());
+      const f = audio.getChannelData(0), pcm = new Uint8Array(new Int16Array(f.map((v) => Math.max(-1, Math.min(1, v)) * 32767)).buffer);
+      let s = ''; for (let i = 0; i < pcm.length; i += 32768) s += String.fromCharCode(...pcm.subarray(i, i + 32768));
+      ask({ audio: btoa(s) });
+    } catch { $('info').textContent = 'That was too short. Hold the button while you speak.'; state('idle'); }
+  };
+  rec.start(); state('listening'); $('talk').classList.add('on'); $('talk').textContent = 'Listening... let go to send';
+}
+function end() { if (!held) return; held = false; $('talk').classList.remove('on'); $('talk').textContent = 'Hold to talk'; if (rec?.state === 'recording') rec.stop(); }
+const talk = $('talk');
+talk.onpointerdown = (e) => { talk.setPointerCapture(e.pointerId); begin(); }; talk.onpointerup = talk.onpointercancel = end;
+talk.onkeydown = (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); begin(); } }; talk.onkeyup = talk.onblur = end;
+
+const clock = new THREE.Clock(); let even = false;                 // draw every second frame: about 30 fps on a 60 Hz screen
+renderer.setAnimationLoop(() => { even = !even; if (even) return; const dt = clock.getDelta(); if (avatar) { avatar.update(dt); voiceLight.intensity = 0.12 * avatar.level; } orbit.update(); composer.render(); });
+</script></body></html>

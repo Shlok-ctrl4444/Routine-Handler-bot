@@ -2,14 +2,28 @@
 
 A daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, with no cloud model.
 
-**Status:** phase 1 of 6 (testing the laptop) is done. The app itself is not built yet; phase 2 is text chat.
+**Status:** phases 1 (testing the laptop) and 2 (text chat) of 6 are done. Next is phase 3, the routine skill. The assistant can't save a routine or set reminders yet.
 
 - [docs/plan.md](docs/plan.md): architecture, tech stack and the six phases
 - [docs/phase-1-results.md](docs/phase-1-results.md): what was measured and what it decided
+- [backend/](backend/) and [frontend/](frontend/): the app
+- [trial/](trial/): a quick preview with voice and the character, separate from the app
 - [avatar/](avatar/): the 3D character, its controller, a demo page and the Blender source
 - [benchmarks/](benchmarks/): the test scripts and raw results
 
 ![The character, idle and speaking](avatar/preview.png)
+
+## Run the assistant (Windows)
+
+Set up once:
+
+1. With Python 3.11, run `py -3.11 -m venv .venv`, then `.venv\Scripts\pip install -r backend\requirements.txt`.
+2. Unzip the [llama.cpp b13602 Windows Vulkan build](https://github.com/ggml-org/llama.cpp/releases/tag/b13602) into `tools/llama/`.
+3. Put `Qwen3.5-2B-Q4_K_M.gguf` from [Unsloth's Hugging Face page](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) in `models/`.
+
+Then double-click `Start-Assistant.cmd`. The first start also builds the page, which needs Node. The chat opens at http://127.0.0.1:8780, and closing the window stops it. Chats are saved in `data/assistant.db` on this computer only.
+
+Run the tests with `.venv\Scripts\python -m pytest backend`. To work on the page, run the assistant and then `npm run dev` in `frontend`.
 
 ## See the character
 

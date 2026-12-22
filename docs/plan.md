@@ -241,7 +241,7 @@ Test the laptop first, including the finished character, then build the assistan
    - The scripts and raw results are in the project’s GitHub repository.
    - The 4B model needed 8 tokens per second and reached 6.3, so version 1 uses 2B.
    - The character held 30 fps throughout, so the hair can stay as it is.
-2. **Text chat.** Build the FastAPI backend, WebSocket and a plain chat page with streaming replies and a stop button.
+2. **Text chat (done).** Build the FastAPI backend, WebSocket and a plain chat page with streaming replies and a stop button.
    - Done when a 10-message conversation works and a reload keeps the history.
 3. **Routine skill.** Add first-run setup, the Routine page, memory and the seven routine tools, all tested by typing.
    - Done when a new user can set up a routine from empty, and 30 typed questions about two different sample routines are answered correctly.

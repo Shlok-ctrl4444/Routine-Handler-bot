@@ -6,3 +6,6 @@ __pycache__/
 node_modules/
 data/
 server.log
+frontend/dist/
+*.tsbuildinfo
+.pytest_cache/

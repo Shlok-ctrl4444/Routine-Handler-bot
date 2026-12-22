@@ -1,0 +1,30 @@
+"""Builds what the model sees: instructions, recent messages and the current time."""
+import re
+from datetime import datetime
+
+SYSTEM = (
+    "You are a friendly daily routine assistant. Answer in one to four short sentences of plain text, "
+    "without markdown or emoji. Only use times and tasks the user has told you, and ask when you don't know. "
+    "You have no internet, weather or maps. You cannot save a routine or set reminders yet; say so if asked.")
+# About 1,500 tokens. Longer prompts make the first word slow on this laptop.
+MAX_CHARS = 6000
+BLOCK = 8
+# Told the time on every message, the 2B model works it into every answer. So it only hears it when it matters.
+ABOUT_NOW = re.compile(
+    r"\b(now|today|tonight|tomorrow|yesterday|currently|next|later|left|remaining|soon|until|still|late|date|"
+    r"what day|what time is it|the time|this (morning|afternoon|evening|week)|(in|for) (an?|\d+) (minutes?|hours?|days?))\b",
+    re.IGNORECASE)
+
+
+def build(history: list[dict], now: datetime) -> list[dict]:
+    """history ends with the user's new message."""
+    # Drop old messages eight at a time. The start then stays the same for several turns,
+    # so the model server can reuse its work instead of rereading the whole chat.
+    start = 0
+    while start + BLOCK < len(history) and sum(len(m["content"]) for m in history[start:]) > MAX_CHARS:
+        start += BLOCK
+    messages = [{"role": m["role"], "content": m["content"]} for m in history[start:]]
+    # The time goes with the newest message, because changing the instructions would also undo that reuse.
+    if ABOUT_NOW.search(messages[-1]["content"]):
+        messages[-1]["content"] = f"[Now: {now:%A %d %B %Y, %H:%M}]\n{messages[-1]['content']}"
+    return [{"role": "system", "content": SYSTEM}, *messages]
