@@ -55,6 +55,7 @@ class Asked:
 
 class RoutineSkill:
     """model needs one method: complete(messages, grammar, max_tokens) -> str."""
+    while_open = " as long as Kronos is open"  # the phone app reminds even when it is closed, so it clears this
 
     def __init__(self, data: Routine, model):
         self.data, self.model = data, model
@@ -187,7 +188,7 @@ class RoutineSkill:
                     self.data.delete_task(t["id"])  # the same thing, now with a time
             self.last_task = self.data.add_task(text, day, task["time"], action != "task", end)
         if action != "task":
-            return Answer(f"Saved: {self._say_task(task, now)}. I'll remind you as long as Kronos is open.", True)
+            return Answer(f"Saved: {self._say_task(task, now)}. I'll remind you{self.while_open}.", True)
         return Answer(f"Added to your tasks: {self._say_task(task, now)}.", True)
 
     async def _answer(self, message: str, previous: str, now: datetime) -> Answer | None:
@@ -298,7 +299,7 @@ class RoutineSkill:
                 late = s["start"] and datetime.combine(day, time.fromisoformat(s["start"])) <= now
                 self.data.add_task(s["text"], day, s["start"], bool(remind and s["start"] and not late), s["end"])
         return Answer(f"Saved {len(steps)} for {say_day(day, now.date())}: {join([self._say_step(s) for s in steps])}."
-                      + (" I'll remind you when each one with a time starts, as long as Kronos is open." if remind else ""), True)
+                      + (f" I'll remind you when each one with a time starts{self.while_open and ',' + self.while_open}." if remind else ""), True)
 
     def _timed(self, day: date) -> list[dict]:
         """Everything with a time on one day: routine, calendar and tasks. The same thing saved twice is said once."""
@@ -735,7 +736,7 @@ class RoutineSkill:
         """A new start and end from the user's words, or None when they say nothing about time."""
         start, end, length_said = old["start"], old["end"], amount(message)
         long = (minutes(end) - minutes(start)) % 1440 if start and end else 0
-        moved = re.search(r"\b(later|late|delay|(?:push|move|put|shift)\b.*\bback|earlier|early|sooner|forward)\b", message, re.I)
+        moved = re.search(r"\b(later|late|delay|push(?=.*\bby\b)|(?:push|move|put|shift)\b.*\bback|earlier|early|sooner|forward)\b", message, re.I)
         if start and length_said and moved:
             by = -length_said if moved[1].lower() in ("earlier", "early", "sooner", "forward") else length_said
             return shift(start, by), end and shift(end, by)

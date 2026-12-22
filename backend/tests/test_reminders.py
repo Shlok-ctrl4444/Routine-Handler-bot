@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from backend.main import check_reminders
+from backend.chat import check_reminders
 from backend.memory.store import Store
 from backend.skills.routine.data import Routine
 from backend.tests.test_chat import PAGE, FakeVoice, client, everything_until_idle, until

@@ -54,6 +54,22 @@ def due(data: Routine, now: datetime) -> list[Alert]:
     return [alert for _, alert in sorted(found, key=lambda f: f[0]) if not data.announced(alert.key)]
 
 
+def next_time(data: Routine, now: datetime) -> datetime | None:
+    """When something is next due, so the phone can sleep until then. It may be a little early, never late."""
+    times = [datetime.combine(date.fromisoformat(t["day"]), time.fromisoformat(t["time"]))
+             for t in data.tasks() if t["remind"] and t["day"] and t["time"]]
+    settings = data.settings()
+    for ahead in range(8):
+        day = now.date() + timedelta(ahead)
+        times += [datetime.combine(day, time.fromisoformat(i["start"])) for i in data.on(day) if i["remind"] and not i["done"]]
+        times += [datetime.combine(day, time.fromisoformat(settings[kind])) for kind in ("morning", "evening") if settings[kind]]
+    before = data.get("calendar_remind")
+    if before.isdigit():
+        early = timedelta(minutes=int(before))
+        times += [datetime.fromisoformat(e["start"]) - early for e in data.events_starting(now, now + timedelta(8))]
+    return now if due(data, now) else min((t for t in times if t > now), default=None)
+
+
 def skip_past(data: Routine, now: datetime, before: set[str]):
     """After a change on the page, keeps something whose time already passed today from going off at once.
     before holds the keys that were already due, which must still be announced."""

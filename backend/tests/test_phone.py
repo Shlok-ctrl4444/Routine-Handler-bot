@@ -1,0 +1,187 @@
+"""The phone app's engine, with a stand-in for Android."""
+import asyncio
+import json
+import re
+import sqlite3
+import time
+from datetime import date, datetime, timedelta
+
+import httpx
+import pytest
+
+from backend.brain.cloud import Cloud
+from backend.brain.phone import NO_CHAT, PhoneModel, pick, without_name
+from backend.memory.store import Store
+from backend.phone import Phone
+from backend.skills.routine import reminders
+from backend.skills.routine.data import Routine
+from backend.tests import eval_routine as samples
+from backend.tests.unseen_phone import UNSEEN
+
+
+class Host:
+    def __init__(self): self.sent, self.sounds, self.alarms, self.notes, self.key = [], [], [], [], ""
+    def send(self, page, text): self.sent.append((page, json.loads(text)))
+    def sound(self, page, sound): self.sounds.append(sound)
+    def speak(self, text): return text.encode()
+    def alarm(self, at): self.alarms.append(at)
+    def notify(self, text): self.notes.append(text)
+    def get_key(self): return self.key
+    def put_key(self, key): self.key = key
+
+    def wait(self, kind, page="main", count=1):
+        for _ in range(300):
+            found = [m for p, m in self.sent if p == page and m["type"] == kind]
+            if len(found) >= count:
+                return found[-1]
+            time.sleep(0.01)
+        raise AssertionError(f"No {kind} in {self.sent}")
+
+
+class NoCloud:
+    on = shares = False
+
+
+@pytest.fixture
+def host(): return Host()
+
+
+@pytest.fixture
+def phone(tmp_path, host): return Phone(str(tmp_path), host)
+
+
+def ask(phone, host, text, count):
+    phone.receive("main", json.dumps({"type": "text", "text": text}))
+    return host.wait("done", count=count)["message"]["content"]
+
+
+def test_a_conversation_without_a_server(phone, host):
+    phone.open("main")
+    assert host.wait("history")["voice"]
+    assert "add gym from 6 PM to 7 PM on Monday" in ask(phone, host, "add gym on monday from 6 to 7 pm", 1)
+    assert ask(phone, host, "yes", 2).startswith("Saved")
+    assert "Gym from 6 PM" in ask(phone, host, "when is gym?", 3)
+    assert ask(phone, host, "why is the sky blue?", 4) == NO_CHAT
+    host.wait("state", count=12)
+    assert host.sounds
+
+
+def test_reminders_do_not_need_the_app_to_be_open(phone, host):
+    phone.open("main")
+    answer = ask(phone, host, "remind me to stretch in 20 minutes", 1)
+    assert "stretch" in answer and "open" not in answer
+    host.wait("routine", count=2)
+    assert 19 * 60 < host.alarms[-1] / 1000 - time.time() < 20 * 60 + 1
+    phone.close("main")
+    soon = datetime.now() - timedelta(minutes=1)
+    phone._wait(run(lambda: phone.data.add_task("stand up", soon.date(), soon.strftime("%H:%M"), True)))
+    phone.due()
+    phone.due()
+    assert len(host.notes) == 1 and "stand up" in host.notes[0]
+    phone.open("main")
+    assert "stand up" in host.wait("history", count=2)["messages"][-1]["content"]
+
+
+def test_a_visible_page_says_the_reminder(phone, host):
+    phone.open("main")
+    host.wait("state")
+    soon = datetime.now() - timedelta(minutes=1)
+    phone._wait(run(lambda: phone.data.add_task("stand up", soon.date(), soon.strftime("%H:%M"), True)))
+    phone.due()
+    assert host.wait("alert")["aloud"] and not host.notes
+
+
+async def run(work): return work()
+
+
+def test_taking_over_the_laptops_data(phone, host, tmp_path):
+    laptop = Store(tmp_path / "laptop" / "assistant.db")
+    Routine(laptop.db).replace([samples.item("Chess", "0", "17:00", "18:00")], date(2026, 12, 1))
+    from backend.memory.database import back_up
+    backup = back_up(laptop.db, "2026-12-22")
+    phone.open("main")
+    assert phone.restore(str(backup)) == ""
+    phone.open("main")
+    assert host.wait("routine", count=2)["items"][0]["activity"] == "Chess"
+    (tmp_path / "bad.db").write_bytes(b"not a database at all" * 100)
+    assert phone.restore(str(tmp_path / "bad.db"))
+    phone.open("main")
+    assert host.wait("routine", count=3)["items"][0]["activity"] == "Chess"
+
+
+def test_next_time():
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    data, now = Routine(db), datetime(2026, 12, 22, 15, 20)  # a Tuesday
+    assert reminders.next_time(data, now) is None
+    data.replace([{**samples.item("Gym", "0", "19:00"), "remind": 1}], date(2026, 12, 1))
+    assert reminders.next_time(data, now) == datetime(2026, 12, 28, 19)
+    data.set("evening", "21:00")
+    assert reminders.next_time(data, now) == datetime(2026, 12, 22, 21)
+    data.add_task("call", now.date(), "15:30", True)
+    assert reminders.next_time(data, now) == datetime(2026, 12, 22, 15, 30)
+    assert reminders.next_time(data, now + timedelta(minutes=11)) == now + timedelta(minutes=11)
+
+
+async def score(sets) -> tuple[int, int]:
+    right = count = 0
+    for items, questions in sets:
+        skill = samples.new_skill(None, items)
+        skill.model = PhoneModel(skill.data, NoCloud())
+        skill.model.skill = skill
+        previous, history = "", []
+        for message, wanted in questions:
+            answer = await skill.answer(message, previous, samples.NOW, list(history))
+            text = answer.text if answer else None
+            chat = wanted is None or (sets is CHATS and not wanted.startswith("= "))
+            right += text is None if chat else bool(text and re.search(wanted.removeprefix("= "), text, re.I))
+            count += 1
+            previous = text or "I'm happy to talk about that."
+            history += [{"role": "user", "content": message}, {"role": "assistant", "content": previous}]
+    return right, count
+
+
+CHATS = list(samples.CHAT.values())
+
+
+def test_the_rules_understand_the_sample_messages():
+    right, count = asyncio.run(score([*samples.QUESTIONS.values(), *samples.FRESH.values(), *samples.CONTEXT.values()]))
+    assert right >= count - 3
+    right, count = asyncio.run(score(CHATS))
+    assert right == count
+    right, count = asyncio.run(score([(samples.STUDENT, q) for q in UNSEEN.values()]))
+    assert right >= count - 1
+
+
+def test_the_cloud_picks_only_with_permission_and_only_known_actions():
+    asked, answers = [], ["schedule friday", "format the disk"]
+
+    def groq(request):
+        asked.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": answers.pop(0)}}]})
+
+    class Keys:
+        def get(self): return "gsk_" + "a" * 30
+
+    async def go():
+        skill = samples.new_skill(None, samples.STUDENT)
+        cloud = Cloud(skill.data, httpx.AsyncClient(transport=httpx.MockTransport(groq)), Keys())
+        skill.model = PhoneModel(skill.data, cloud)
+        skill.model.skill = skill
+        odd = "gimme the lowdown on the last weekday"
+        assert pick(odd, ["Gym"], []) is None
+        cloud.turn("on", "off")
+        assert await skill.answer(odd, "", samples.NOW) is None and not asked
+        cloud.turn("on", "on")
+        assert "Friday you have" in (await skill.answer(odd, "", samples.NOW)).text
+        assert await skill.answer(odd, "", samples.NOW) is None
+        assert len(asked) == 2
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("heard, meant", [
+    ("Hey Kranos remind me to call home at 7.", "remind me to call home at 7."), ("Hey Kron is what is next", "what is next"),
+    ("Hey kronos, hey kronos, hey", ""), ("nos, what's next?", "what's next?"), ("so we said hey chronus am I free at 5", "am I free at 5"),
+    ("hi, change my lunch to 2", "hi, change my lunch to 2"), ("ok clean the kitchen tomorrow", "ok clean the kitchen tomorrow")])
+def test_the_name_is_taken_off(heard, meant):
+    assert without_name(heard) == meant

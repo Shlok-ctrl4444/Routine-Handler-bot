@@ -17,6 +17,7 @@ from backend.skills.routine.data import Routine
 NAME = "Groq"
 URL = "https://api.groq.com/openai/v1"
 MODEL = "openai/gpt-oss-120b"
+SMALL_MODEL = "openai/gpt-oss-20b"  # picks actions on the phone; it has its own free limit
 OPTIONS = {"max_completion_tokens": 1500, "temperature": 0.8, "reasoning_effort": "low", "include_reasoning": False}
 KEY = re.compile(r"gsk_[A-Za-z0-9]{20,200}")
 
@@ -135,6 +136,23 @@ class Cloud:
             if started:
                 raise ModelError(f"The connection to {NAME} was lost.") from None
             raise CloudError(self.problem) from None
+
+    async def complete(self, messages: list[dict], max_tokens: int) -> str:
+        """A short answer in one piece, for picking actions. Raises CloudError; the caller has another way to answer."""
+        if time.monotonic() < self.wait_until:
+            raise CloudError(self.problem)
+        try:
+            response = await self.http.post(f"{URL}/chat/completions", headers={"Authorization": f"Bearer {self.key}"},
+                                            json={"model": SMALL_MODEL, "messages": messages, "temperature": 0, "reasoning_effort": "low",
+                                                  "include_reasoning": False, "max_completion_tokens": max_tokens + 500})  # it thinks first
+            if response.status_code != 200:
+                wait = self.wait_until
+                problem = self._explain(response)
+                self.wait_until = wait  # the chat model's limit is counted separately
+                raise CloudError(problem)
+            return response.json()["choices"][0]["message"]["content"] or ""
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):  # never logged or chained: a request holds the key
+            raise CloudError(f"I couldn't reach {NAME}.") from None
 
     def _explain(self, response: httpx.Response) -> str:
         status = response.status_code
