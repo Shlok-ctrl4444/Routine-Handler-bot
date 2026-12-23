@@ -30,7 +30,7 @@ It needs two more steps: `.venv\Scripts\pip install -r backend\requirements-voic
 
 ### The character
 
-The character is a man on a dark blue background, with the voice set by `VOICE` in `backend/voice/voice.py`. His 3D model has a realistic face, so it is not in this repository: put your own `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. It needs the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when it is missing.
+The character is a man on a dark blue background, with the voice set by `VOICE` in `backend/voice/voice.py`. The background is one word, `BACKGROUND` in `frontend/src/avatar/scene.ts`: `midnight`, `aurora`, `dusk`, `city`, `studio` or `blueprint`. Run `npm run build` in `frontend` after changing it, or add `?background=city` to the page address to try one first. His 3D model has a realistic face, so it is not in this repository: put your own `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. It needs the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when it is missing.
 
 ## What you can say
 

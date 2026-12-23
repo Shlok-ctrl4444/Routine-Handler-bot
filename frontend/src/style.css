@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 .app { height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.avatar { position: relative; min-height: 0; overflow: hidden; background: radial-gradient(#1d4a85, #071a38); touch-action: none; }
+.avatar { position: relative; min-height: 0; overflow: hidden; background: radial-gradient(#16365f, #050b18); touch-action: none; }
 .avatar canvas { position: absolute; inset: 0; display: block; }
 .avatar p { position: absolute; inset: 0; margin: auto; height: fit-content; padding: 16px; text-align: center; color: #9fb9c6; }
 main { min-height: 0; width: 100%; max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
