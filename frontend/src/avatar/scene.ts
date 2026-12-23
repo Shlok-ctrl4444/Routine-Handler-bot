@@ -8,7 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import firstModel from '../../../avatar/avatar.glb?url';
 import { AvatarController } from '../../../avatar/avatar-controller.js';
-import { LOOKS, backdropTexture, fitBackdrop, makeFloor, setFloor } from '../../../avatar/backdrops.js';
+import { LOOKS, backdropTexture, fitBackdrop, makePedestal, setPedestal } from '../../../avatar/backdrops.js';
 import { phone } from '../phone/phone';
 
 // This model is not in the repository. Without it the page shows the first character.
@@ -23,8 +23,8 @@ const WATCHED = 45;
 const SLOW_MS = 1000 / 22;
 const LEAST_SHARP = 0.75;
 
-/** The background: midnight, aurora, dusk, city, studio or blueprint. Add ?background=city to the address to try one. */
-const BACKGROUND = 'midnight';
+/** The background: gallery, temple or sunset. Add ?background=temple to the address to try one. */
+const BACKGROUND = 'gallery';
 
 /** Draws the character inside `host`. Look and lighting match avatar/index.html. */
 export async function createScene(host: HTMLElement) {
@@ -38,9 +38,9 @@ export async function createScene(host: HTMLElement) {
   const look = LOOKS[name];
   const background = backdropTexture(THREE, name);
   scene.background = background;
-  const floor = makeFloor(THREE);
-  setFloor(floor, look);
-  scene.add(floor);
+  const pedestal = makePedestal(THREE);
+  setPedestal(pedestal, look);
+  scene.add(pedestal);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.38;
