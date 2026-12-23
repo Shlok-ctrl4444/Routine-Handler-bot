@@ -20,14 +20,14 @@ from backend.tests.unseen_phone import UNSEEN
 
 
 class Host:
-    def __init__(self): self.sent, self.sounds, self.alarms, self.notes, self.key = [], [], [], [], ""
+    def __init__(self): self.sent, self.sounds, self.alarms, self.notes, self.keys = [], [], [], [], {}
     def send(self, page, text): self.sent.append((page, json.loads(text)))
     def sound(self, page, sound): self.sounds.append(sound)
     def speak(self, text): return text.encode()
     def alarm(self, at): self.alarms.append(at)
     def notify(self, text): self.notes.append(text)
-    def get_key(self): return self.key
-    def put_key(self, key): self.key = key
+    def get_key(self, name): return self.keys.get(name, "")
+    def put_key(self, name, key): self.keys[name] = key
 
     def wait(self, kind, page="main", count=1):
         for _ in range(300):
@@ -99,6 +99,34 @@ def test_a_visible_page_says_the_reminder(phone, host):
 
 
 async def run(work): return work()
+
+
+def test_the_sarvam_voice_and_the_phones_own_when_it_fails(phone, host):
+    key, texts, status = "sk_" + "b" * 32, [], [200]
+
+    def sarvam(request):
+        texts.append(json.loads(request.content)["text"])
+        return httpx.Response(status[0], content=b"ab" * 40_000 if status[0] == 200 else b"")
+
+    phone.sarvam.http = httpx.AsyncClient(transport=httpx.MockTransport(sarvam))
+    phone.open("main", False)  # answers aren't read aloud in the app, but the voice can still be set up there
+    assert host.wait("routine")["sarvam"]["connected"] is False
+    phone.receive("main", json.dumps({"type": "sarvam", "action": "connect", "key": key}))
+    assert host.wait("routine", count=2)["sarvam"]["on"] and host.keys == {"sarvam": key}
+    phone.receive("main", json.dumps({"type": "sarvam", "action": "try"}))
+    host.wait("state", count=3)
+    assert b"".join(host.sounds) == b"ab" * 80_000 and len(texts) == 3
+    host.sounds.clear()
+    ask(phone, host, "what time is it?", 1)
+    host.wait("state", count=5)
+    assert not host.sounds
+
+    phone.open("popup")
+    status[0] = 402
+    phone.receive("popup", json.dumps({"type": "text", "text": "what time is it?"}))
+    assert host.wait("done", page="popup")
+    host.wait("state", page="popup", count=4)
+    assert b"".join(host.sounds).startswith(b"It's") and "credit" in host.wait("routine", page="popup")["sarvam"]["problem"]
 
 
 def test_taking_over_the_laptops_data(phone, host, tmp_path):

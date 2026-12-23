@@ -55,6 +55,12 @@ Anything else is ordinary conversation. While you chat, the assistant notes thin
 - The key is kept in Windows Credential Manager, not in the database or its backups.
 - The provider's address and model are at the top of [backend/brain/cloud.py](backend/brain/cloud.py).
 
+**Indian English voice (optional, off by default):** Kronos can speak with a male voice from [Sarvam](https://docs.sarvam.ai/api/getting-started/models/bulbul). Paste a Sarvam key on the My routine page, in the trial. New accounts get ₹100 of free credit, and the voice costs ₹20 for 10,000 characters after that (checked on 23 December 2026).
+
+- Everything Kronos says aloud is sent to Sarvam while it is on, including your routine and reminders. What you say is not. Sarvam keeps it for good unless you choose No retention in its [Data policy](https://docs.sarvam.ai/api/platform/data-retention).
+- Without a key, internet or credit, the usual voice speaks.
+- The key is kept in Windows Credential Manager. The address, model and voices are at the top of [backend/voice/sarvam.py](backend/voice/sarvam.py).
+
 **Google Calendar (optional):** paste your calendar's "Secret address in iCal format" on the My routine page. Your events then appear in your day, free time, reminders and briefings. The assistant reads the calendar every 10 minutes and never changes it. The address works like a password, so it is kept only in the local database (unencrypted) and sent only to Google. Recent changes can take a while to show, because Google decides when the address updates.
 
 Reminders, a morning briefing and an evening check-in are spoken in the trial and shown in the chat. Turn them on, and allow pop-up notifications, on the My routine page. They work while the assistant is running and its page is open. A one-time reminder missed while it was closed is given when you open it again; a routine activity is only announced up to 15 minutes late.
@@ -68,7 +74,7 @@ The model sees what is saved and the last few messages, and only picks the actio
 It differs from the laptop in three ways:
 
 - There is no 4B model. Fixed rules in [backend/brain/phone.py](backend/brain/phone.py) understand routine requests. If you turn cloud chat on and let it see your routine, Groq helps when the rules are unsure. Ordinary conversation needs cloud chat.
-- It speaks with the phone's own voice.
+- It speaks with the phone's own voice, or with the Indian English voice from Sarvam if you add your key on the phone too.
 - Its data is its own. Copy your routine over once with a file from `data/backups/`, on the phone's My routine page.
 
 After the phone restarts, Android only lets it listen again once you tap its notification.

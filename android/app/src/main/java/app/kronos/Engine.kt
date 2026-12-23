@@ -94,8 +94,8 @@ object Engine {
     @Suppress("unused") fun send(page: String, text: String) { pages[page]?.tell("message", text) }
     @Suppress("unused") fun sound(page: String, sound: ByteArray) { pages[page]?.tell("sound", android.util.Base64.encodeToString(sound, android.util.Base64.NO_WRAP)) }
     @Suppress("unused") fun speak(text: String): ByteArray = speaker.speak(text)
-    @Suppress("unused", "FunctionName") fun get_key(): String = keys.get()
-    @Suppress("unused", "FunctionName") fun put_key(key: String) = keys.put(key)
+    @Suppress("unused", "FunctionName") fun get_key(name: String): String = keys.get(name)
+    @Suppress("unused", "FunctionName") fun put_key(name: String, key: String) = keys.put(name, key)
 
     @Suppress("unused")
     fun alarm(at: Long) {

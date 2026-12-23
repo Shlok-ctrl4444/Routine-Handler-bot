@@ -33,7 +33,27 @@ export type CloudChange = { type: 'cloud' } & (
   | { action: 'forget' }
 );
 
+/** Sarvam's Indian English voice. */
+export type VoiceState = {
+  name: string;
+  connected: boolean;
+  on: boolean;
+  voice: string;
+  /** Ids and what to call them. */
+  voices: Record<string, string>;
+  /** Rupees of credit used from here. */
+  spent: number;
+  problem: string;
+};
+export type VoiceChange = { type: 'sarvam' } & (
+  | { action: 'connect'; key: string }
+  | { action: 'turn'; on?: 'on' | 'off'; voice?: string }
+  | { action: 'try' | 'forget' }
+);
+
 export type RoutineState = {
+  /** Missing when speech is not turned on. */
+  sarvam: VoiceState | null;
   cloud: CloudState;
   /** Whether it remembers things the user mentions in passing. */
   notices: boolean;
@@ -57,7 +77,7 @@ export type RoutineChange = { type: 'routine' } & (
   | { action: 'add_task'; text: string; day: string | null }
   | { action: 'finish_task' | 'delete_task' | 'delete_fact'; id: number }
 );
-export type Change = (change: RoutineChange | CalendarChange | CloudChange) => boolean;
+export type Change = (change: RoutineChange | CalendarChange | CloudChange | VoiceChange) => boolean;
 
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 

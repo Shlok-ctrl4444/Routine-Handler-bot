@@ -10,7 +10,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Keeps the cloud chat key encrypted. What encrypts it stays inside Android's Keystore. */
+/** Keeps the keys for cloud chat and the Sarvam voice encrypted. What encrypts them stays inside Android's Keystore. */
 class Keys(context: Context) {
     private val saved = context.getSharedPreferences("keys", Context.MODE_PRIVATE)
 
@@ -25,17 +25,17 @@ class Keys(context: Context) {
         return maker.generateKey()
     }
 
-    fun get(): String {
-        val (start, text) = saved.getString("cloud", null)?.split(":")?.map { Base64.decode(it, Base64.NO_WRAP) } ?: return ""
+    fun get(name: String): String {
+        val (start, text) = saved.getString(name, null)?.split(":")?.map { Base64.decode(it, Base64.NO_WRAP) } ?: return ""
         val cipher = Cipher.getInstance(KIND).apply { init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, start)) }
         return String(cipher.doFinal(text))
     }
 
-    fun put(key: String) {
-        if (key.isEmpty()) return saved.edit().remove("cloud").apply()
+    fun put(name: String, key: String) {
+        if (key.isEmpty()) return saved.edit().remove(name).apply()
         val cipher = Cipher.getInstance(KIND).apply { init(Cipher.ENCRYPT_MODE, secret()) }
         val parts = listOf(cipher.iv, cipher.doFinal(key.toByteArray())).joinToString(":") { Base64.encodeToString(it, Base64.NO_WRAP) }
-        saved.edit().putString("cloud", parts).apply()
+        saved.edit().putString(name, parts).apply()
     }
 
     private companion object {

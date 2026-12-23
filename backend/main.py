@@ -19,6 +19,7 @@ from backend.memory.store import Store
 from backend.skills.routine.calendar import Calendar
 from backend.skills.routine.data import Routine
 from backend.skills.routine.skill import RoutineSkill
+from backend.voice.sarvam import Sarvam
 from backend.voice.voice import LocalVoice
 
 PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
@@ -26,10 +27,10 @@ PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
 ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in (PORT, 5173)}
 
 
-def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None) -> FastAPI:
+def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None, sarvam: Sarvam | None = None) -> FastAPI:
     data = Routine(store.db)
     skill, calendar = RoutineSkill(data, model), Calendar(data, calendar_http)
-    cloud = cloud or Cloud(data)
+    cloud, sarvam = cloud or Cloud(data), sarvam or Sarvam(data)
     pages: set[Chat] = set()
 
     @asynccontextmanager
@@ -46,6 +47,7 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
         finally:
             await calendar.close()
             await cloud.close()
+            await sarvam.close()
             await model.close()
             store.close()
 
@@ -59,7 +61,7 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
             await socket.close(1008)
             return
         await socket.accept()
-        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages).run()
+        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages, sarvam).run()
 
     page = ROOT / os.environ.get("ASSISTANT_PAGE", "frontend/dist")
     if page.exists():

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CalendarChange, CloudChange, RoutineChange, RoutineState } from '../routine/types';
+import type { CalendarChange, CloudChange, RoutineChange, RoutineState, VoiceChange } from '../routine/types';
 import { popUp } from '../routine/PopUps';
 import { phone, PhoneSocket } from '../phone/phone';
 import { Player } from '../voice/player';
@@ -16,7 +16,7 @@ type ServerMessage =
   | ({ type: 'routine' } & RoutineState)
   | { type: 'error'; text: string };
 
-type ClientMessage = { type: 'text'; text: string } | { type: 'stop' } | { type: 'new' } | RoutineChange | CalendarChange | CloudChange | ArrayBuffer;
+type ClientMessage = { type: 'text'; text: string } | { type: 'stop' } | { type: 'new' } | RoutineChange | CalendarChange | CloudChange | VoiceChange | ArrayBuffer;
 
 /** Keeps one WebSocket open to the backend, reconnecting when it drops. */
 export function useChat() {
@@ -56,7 +56,7 @@ export function useChat() {
             setPartial('');
             setError('');
             setConnected(true);
-            if (m.voice && !speaker.current) setPlayer((speaker.current = new Player(setPlaying)));
+            if ((m.voice || phone) && !speaker.current) setPlayer((speaker.current = new Player(setPlaying)));
             break;
           case 'message':
             setMessages((all) => [...all, m.message]);
@@ -111,7 +111,11 @@ export function useChat() {
   const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState !== WebSocket.OPEN) return false;
     const sound = message instanceof ArrayBuffer;
-    if (sound || !['routine', 'calendar', 'cloud'].includes(message.type)) speaker.current?.halt();
+    if (sound || !['routine', 'calendar', 'cloud', 'sarvam'].includes(message.type)) speaker.current?.halt();
+    if (!sound && message.type === 'sarvam' && message.action === 'try') {
+      void speaker.current?.wake();
+      speaker.current?.expect();
+    }
     if (sound || message.type !== 'stop') setError('');
     socket.current.send(sound ? message : JSON.stringify(message));
     return true;
