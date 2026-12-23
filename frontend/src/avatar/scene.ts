@@ -8,7 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import firstModel from '../../../avatar/avatar.glb?url';
 import { AvatarController } from '../../../avatar/avatar-controller.js';
-import { LOOKS, backdropTexture, fitBackdrop, makeFloor, setFloor } from '../../../avatar/backdrops.js';
+import { LOOKS, backdropTexture, fitBackdrop, makePedestal, setPedestal } from '../../../avatar/backdrops.js';
 
 // This model is not in the repository. Without it the page shows the first character.
 const people = import.meta.glob<string>('../../../avatar/people/man.glb', { query: '?url', import: 'default', eager: true });
@@ -17,8 +17,8 @@ const modelUrl = Object.values(people)[0] ?? firstModel;
 /** Phase 1 showed that drawing faster than this slows the language model. */
 const FRAME_MS = 1000 / 30;
 
-/** The background: midnight, aurora, dusk, city, studio or blueprint. Add ?background=city to the address to try one. */
-const BACKGROUND = 'midnight';
+/** The background: gallery, temple or sunset. Add ?background=temple to the address to try one. */
+const BACKGROUND = 'gallery';
 
 /** Draws the character inside `host`. Look and lighting match avatar/index.html. */
 export async function createScene(host: HTMLElement) {
@@ -32,9 +32,9 @@ export async function createScene(host: HTMLElement) {
   const look = LOOKS[name];
   const background = backdropTexture(THREE, name);
   scene.background = background;
-  const floor = makeFloor(THREE);
-  setFloor(floor, look);
-  scene.add(floor);
+  const pedestal = makePedestal(THREE);
+  setPedestal(pedestal, look);
+  scene.add(pedestal);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.38;
@@ -84,7 +84,9 @@ export async function createScene(host: HTMLElement) {
     composer.setSize(w, h);
     camera.aspect = w / h;
     fitBackdrop(background, camera.aspect);
-    camera.position.sub(orbit.target).setLength(Math.max(1.6, 1.1 / camera.aspect)).add(orbit.target);
+    camera.position.sub(orbit.target).setLength(Math.max(1.85, 1.2 / camera.aspect)).add(orbit.target);
+    // Moves the character up a little, so the column under him shows.
+    camera.setViewOffset(w, h, 0, h * 0.06, w, h);
     camera.updateProjectionMatrix();
   });
 
