@@ -90,7 +90,9 @@ export async function createScene(host: HTMLElement) {
     composer.setSize(w, h);
     camera.aspect = w / h;
     fitBackdrop(background, camera.aspect);
-    camera.position.sub(orbit.target).setLength(Math.max(1.6, 1.1 / camera.aspect)).add(orbit.target);
+    camera.position.sub(orbit.target).setLength(Math.max(1.85, 1.2 / camera.aspect)).add(orbit.target);
+    // Moves the character up a little, so the column under him shows.
+    camera.setViewOffset(w, h, 0, h * 0.06, w, h);
     camera.updateProjectionMatrix();
   });
 
