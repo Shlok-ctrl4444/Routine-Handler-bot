@@ -35,7 +35,7 @@ class PopupActivity : Activity() {
         // Something to see at once, while the 3D character loads behind it.
         val corner = 24 * resources.displayMetrics.density
         val frame = FrameLayout(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#1D4A85"), Color.parseColor("#0A1424")))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#2B3F42"), Color.parseColor("#0C1415")))
                 .apply { cornerRadii = floatArrayOf(corner, corner, corner, corner, 0f, 0f, 0f, 0f) }
             clipToOutline = true
         }

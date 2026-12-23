@@ -4,9 +4,12 @@ import { phone, useEars, usePhone } from '../phone/phone';
 import { missing, PhonePage } from '../phone/PhonePage';
 import { DraftCard } from '../routine/DraftCard';
 import { RoutinePage } from '../routine/RoutinePage';
+import { Room } from '../room/Room';
 import { SoundPrompt } from '../voice/SoundPrompt';
 import { TalkButton } from '../voice/TalkButton';
+import { Icon, MicIcon } from './Icon';
 import { useChat } from './useChat';
+import { Welcome } from './Welcome';
 
 export function Chat() {
   const { messages, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
@@ -18,6 +21,7 @@ export function Chat() {
   const thinking = state === 'thinking';
   const busy = state !== 'idle' || playing;
   const [draft, setDraft] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
 
@@ -31,14 +35,16 @@ export function Chat() {
     if (page === 'chat') setLastAlert('');
   }, [page, lastAlert, setLastAlert]);
 
-  const submit = (event?: FormEvent) => {
-    event?.preventDefault();
-    const text = draft.trim();
-    if (!text || thinking || !send({ type: 'text', text })) return;
+  const say = (text: string) => {
+    if (!text || thinking || !send({ type: 'text', text })) return false;
     void player?.wake();
     follow.current = true;
     setPage('chat');
-    setDraft('');
+    return true;
+  };
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault();
+    if (say(draft.trim())) setDraft('');
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -47,31 +53,58 @@ export function Chat() {
     }
   };
 
+  const empty = !messages.length && !thinking;
+  const cloud = routine?.cloud;
+  const mood = !connected
+    ? 'Connecting...'
+    : listening
+      ? 'Listening'
+      : thinking && !partial
+        ? 'Thinking'
+        : playing
+          ? 'Speaking'
+          : cloud?.on
+            ? `${cloud.name} cloud`
+            : phone
+              ? 'On this phone'
+              : 'On this computer';
+  const talkHint = phone ? 'tap the mic' : 'hold the mic';
+  const hint = listening ? (phone ? 'Listening, tap when done' : 'Listening, let go to send') : phone || player ? `Type, or ${talkHint}` : 'Type a message';
+  // With text in the box, the round button sends it instead.
+  const typed = !listening && !!draft.trim();
+
   return (
-    <div className={`app on-${page}`}>
+    <div className={`app on-${page}${empty ? ' fresh' : ''}`}>
+      <Room />
       <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} />
       <main>
         <header>
-          <h1>Kronos</h1>
-          <nav>
-            <button aria-pressed={page === 'chat'} onClick={() => setPage('chat')}>
-              Chat
-            </button>
-            <button aria-pressed={page === 'routine'} onClick={() => setPage('routine')}>
-              My routine
-            </button>
-            {phone && (
-              <button aria-pressed={page === 'phone'} onClick={() => setPage('phone')}>
-                Phone
-              </button>
-            )}
-          </nav>
+          <div>
+            <h1>Kronos</h1>
+            <p className={listening || playing || thinking ? 'mood live' : connected ? 'mood' : 'mood off'}>{mood}</p>
+          </div>
           {page === 'chat' && (
-            <button onClick={() => send({ type: 'new' })} disabled={!connected || (!messages.length && !thinking)}>
-              New chat
+            <button className="round" aria-label="New chat" title="New chat" onClick={() => send({ type: 'new' })} disabled={!connected || empty}>
+              <Icon name="new" />
             </button>
           )}
         </header>
+        <nav>
+          <button aria-pressed={page === 'chat'} onClick={() => setPage('chat')}>
+            <Icon name="chat" />
+            Chat
+          </button>
+          <button aria-pressed={page === 'routine'} onClick={() => setPage('routine')}>
+            <Icon name="routine" />
+            My routine
+          </button>
+          {phone && (
+            <button aria-pressed={page === 'phone'} onClick={() => setPage('phone')}>
+              <Icon name="phone" />
+              Phone
+            </button>
+          )}
+        </nav>
         {page === 'phone' && <PhonePage />}
         {page === 'routine' && routine && <RoutinePage routine={routine} change={send} />}
         <div
@@ -83,12 +116,15 @@ export function Chat() {
           tabIndex={0}
           onScroll={({ currentTarget: el }) => (follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40)}
         >
-          {connected && !messages.length && !thinking && (
-            <p className="empty">
-              {routine?.items.length
-                ? "Talk about anything, ask what's next, or change your routine."
-                : 'Tell me about a usual day with times. For example: I wake at 7, work from 9 to 5 and go to bed at 11.'}
-            </p>
+          {connected && empty && (
+            <Welcome
+              routine={routine}
+              ask={say}
+              fill={(text) => {
+                setDraft(text);
+                box.current?.focus();
+              }}
+            />
           )}
           {messages.map((m) => (
             <div key={m.id} className={`message ${m.role}`}>
@@ -100,72 +136,80 @@ export function Chat() {
           {thinking && <div className="message assistant">{partial || <span className="dots">Thinking</span>}</div>}
         </div>
         {page === 'chat' && setUp.length > 0 && (
-          <button onClick={() => setPage('phone')}>Finish setting up "Hey Kronos" ({setUp.length} left)</button>
+          <button className="notice" onClick={() => setPage('phone')}>Finish setting up "Hey Kronos" ({setUp.length} left)</button>
         )}
         {page === 'chat' && routine?.draft && !thinking && (
           <DraftCard draft={routine.draft} saved={routine.items} change={send} onEdit={() => setPage('routine')} />
         )}
-        {page === 'chat' && routine?.cloud.on && (
+        {page === 'chat' && cloud?.on && cloud.problem && (
           <p className="hint">
-            {routine.cloud.problem ? `${routine.cloud.problem} ${phone ? 'Chat is off until it works again.' : 'The local model is answering.'}` : `Cloud chat is on (${routine.cloud.name}).`}
+            {cloud.problem} {phone ? 'Chat is off until it works again.' : 'The local model is answering.'}
           </p>
         )}
         {page !== 'chat' && lastAlert && <p role="alert">{lastAlert}</p>}
         {player && !phone && <SoundPrompt player={player} />}
         <p className="status" role="status">
-          {!connected ? 'Connecting to Kronos...' : error}
+          {connected && error}
         </p>
-        {phone && (
-          <button
-            className={listening ? 'talk on' : 'talk'}
-            disabled={!connected || ears.state === 'understanding'}
-            onClick={() => {
-              if (listening) return phone!.stopListening();
-              send({ type: 'stop' });
-              setPage('chat');
-              follow.current = true;
-              phone!.listen();
-            }}
-          >
-            {listening ? 'Listening... tap when done' : ears.state === 'understanding' ? 'One moment...' : 'Tap to talk'}
-          </button>
-        )}
-        {player && !phone && (
-          <TalkButton
-            disabled={!connected}
-            onStart={() => {
-              send({ type: 'stop' });
-              setError('');
-              void player.wake();
-              setPage('chat');
-              follow.current = true;
-            }}
-            onListening={(on) => {
-              setListening(on);
-              micOpen.current = on;
-            }}
-            onSound={send}
-            onProblem={setError}
-          />
-        )}
-        <form onSubmit={submit}>
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            rows={phone ? 1 : 2}
-            maxLength={4000}
-            placeholder="Type a message"
-            aria-label="Message"
-            autoFocus={!phone}
-          />
-          {busy && (thinking || !draft.trim()) ? (
-            <button type="button" className="stop" onClick={() => send({ type: 'stop' })}>
-              Stop
+        <form onSubmit={submit} className="composer">
+          <div className="field">
+            <textarea
+              ref={box}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKeyDown}
+              rows={1}
+              maxLength={4000}
+              placeholder={hint}
+              aria-label="Message"
+              autoFocus={!phone}
+            />
+            {busy && (
+              <button type="button" className="round stop" aria-label="Stop" title="Stop" onClick={() => send({ type: 'stop' })}>
+                <Icon name="stop" />
+              </button>
+            )}
+          </div>
+          {phone && (
+            <button
+              type="button"
+              className={listening ? 'orb on' : 'orb'}
+              hidden={typed}
+              disabled={!connected || ears.state === 'understanding'}
+              aria-label={listening ? 'Listening, tap when done' : ears.state === 'understanding' ? 'One moment' : 'Tap to talk'}
+              onClick={() => {
+                if (listening) return phone!.stopListening();
+                send({ type: 'stop' });
+                setPage('chat');
+                follow.current = true;
+                phone!.listen();
+              }}
+            >
+              <MicIcon on={listening} />
             </button>
-          ) : (
-            <button className="send" disabled={!connected || !draft.trim()}>
-              Send
+          )}
+          {player && !phone && (
+            <TalkButton
+              hidden={typed}
+              disabled={!connected}
+              onStart={() => {
+                send({ type: 'stop' });
+                setError('');
+                void player.wake();
+                setPage('chat');
+                follow.current = true;
+              }}
+              onListening={(on) => {
+                setListening(on);
+                micOpen.current = on;
+              }}
+              onSound={send}
+              onProblem={setError}
+            />
+          )}
+          {(typed || (!phone && !player)) && (
+            <button className="orb" aria-label="Send" title="Send" disabled={!connected || thinking || !draft.trim()}>
+              <Icon name="send" />
             </button>
           )}
         </form>
