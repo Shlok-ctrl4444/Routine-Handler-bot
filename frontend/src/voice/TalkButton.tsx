@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { MicIcon } from '../chat/Icon';
 import { record } from './recorder';
 
 type Props = {
   disabled: boolean;
+  hidden: boolean;
   onStart: () => void;
   onListening: (listening: boolean) => void;
   onSound: (sound: ArrayBuffer) => void;
   onProblem: (text: string) => void;
 };
 
-export function TalkButton({ disabled, onStart, onListening, onSound, onProblem }: Props) {
+export function TalkButton({ disabled, hidden, onStart, onListening, onSound, onProblem }: Props) {
   const held = useRef(false);
   const recording = useRef<Awaited<ReturnType<typeof record>> | null>(null);
   const [on, setOn] = useState(false);
@@ -59,7 +61,10 @@ export function TalkButton({ disabled, onStart, onListening, onSound, onProblem 
   return (
     <button
       type="button"
-      className={on ? 'talk on' : 'talk'}
+      className={on ? 'orb on' : 'orb'}
+      aria-label={on ? 'Listening, let go to send' : 'Hold to talk'}
+      title={on ? undefined : 'Hold to talk'}
+      hidden={hidden}
       disabled={disabled}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -71,7 +76,7 @@ export function TalkButton({ disabled, onStart, onListening, onSound, onProblem 
       onKeyUp={end}
       onBlur={end}
     >
-      {on ? 'Listening... let go to send' : 'Hold to talk'}
+      <MicIcon on={on} />
     </button>
   );
 }
