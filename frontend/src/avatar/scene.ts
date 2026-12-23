@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import firstModel from '../../../avatar/avatar.glb?url';
 import { AvatarController } from '../../../avatar/avatar-controller.js';
 import { LOOKS, backdropTexture, fitBackdrop, makeFloor, setFloor } from '../../../avatar/backdrops.js';
+import { phone } from '../phone/phone';
 
 // This model is not in the repository. Without it the page shows the first character.
 const people = import.meta.glob<string>('../../../avatar/people/man.glb', { query: '?url', import: 'default', eager: true });
@@ -16,6 +17,11 @@ const modelUrl = Object.values(people)[0] ?? firstModel;
 
 /** Phase 1 showed that drawing faster than this slows the language model. */
 const FRAME_MS = 1000 / 30;
+
+/** On a phone that can't keep up, the picture gets less sharp instead of jerky. It looks at this many frames at a time, and acts when most were slow. */
+const WATCHED = 45;
+const SLOW_MS = 1000 / 22;
+const LEAST_SHARP = 0.75;
 
 /** The background: midnight, aurora, dusk, city, studio or blueprint. Add ?background=city to the address to try one. */
 const BACKGROUND = 'midnight';
@@ -101,11 +107,26 @@ export async function createScene(host: HTMLElement) {
   resize.observe(host);
 
   let last = performance.now();
+  let frames = 0;
+  let slow = 0;
+  const keepUp = (ms: number) => {
+    if (ms > 1000) return; // it was out of sight
+    if (ms > SLOW_MS) slow++;
+    if (++frames < WATCHED) return;
+    const sharp = renderer.getPixelRatio();
+    if (slow > frames / 2 && sharp > LEAST_SHARP) {
+      const next = Math.max(LEAST_SHARP, sharp * 0.75);
+      renderer.setPixelRatio(next);
+      composer.setPixelRatio(next);
+    }
+    frames = slow = 0;
+  };
   renderer.setAnimationLoop((now: number) => {
     // The small allowance stops screen timing jitter from skipping an extra frame.
     if (now - last < FRAME_MS - 4 || !host.clientWidth) return;
     avatar.update(Math.min((now - last) / 1000, 0.1));
     voiceLight.intensity = 0.12 * avatar.level;
+    if (phone) keepUp(now - last);
     last = now;
     orbit.update();
     composer.render();
