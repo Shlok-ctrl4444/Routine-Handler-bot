@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarSection } from './CalendarSection';
 import { CloudSection } from './CloudSection';
 import { PopUps } from './PopUps';
+import { VoiceSection } from './VoiceSection';
 import { DAY_NAMES, sayDate, sayTime, sayTimes, weekday, type Change, type Item, type RoutineState, type Settings } from './types';
 
 type Props = { routine: RoutineState; change: Change };
@@ -79,6 +80,7 @@ export function RoutinePage({ routine, change }: Props) {
       <CalendarSection calendar={routine.calendar} change={change} />
 
       <CloudSection cloud={routine.cloud} change={change} />
+      {routine.sarvam && <VoiceSection voice={routine.sarvam} change={change} />}
 
       <Reminders settings={routine.settings} change={change} />
 

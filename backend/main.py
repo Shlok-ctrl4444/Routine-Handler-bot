@@ -25,6 +25,7 @@ from backend.skills.routine import reminders
 from backend.skills.routine.calendar import Calendar, CalendarError
 from backend.skills.routine.data import Routine
 from backend.skills.routine.skill import RoutineSkill
+from backend.voice.sarvam import Sarvam
 from backend.voice.voice import HEARING_RATE, MAX_SECONDS, LocalVoice, Sentences
 
 PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
@@ -39,9 +40,10 @@ class Chat:
     """One open page. Runs at most one answer at a time."""
 
     def __init__(self, socket: WebSocket, store: Store, model, voice, skill: RoutineSkill, calendar: Calendar, cloud: Cloud,
-                 turn: asyncio.Lock, pages: set):
+                 turn: asyncio.Lock, pages: set, sarvam: Sarvam):
         self.socket, self.store, self.model, self.voice, self.turn = socket, store, model, voice, turn
         self.skill, self.calendar, self.cloud, self.pages = skill, calendar, cloud, pages
+        self.sarvam = sarvam
         self.source: str | None = None  # who is writing the current answer
         self.answer: asyncio.Task | None = None
         self.last_used = time.monotonic()
@@ -89,8 +91,23 @@ class Chat:
             await self.send(type="error", text=str(error))
         await self.show_routine()
 
+    async def change_voice(self, what: dict):
+        try:
+            if what.get("action") == "connect":
+                await self.sarvam.connect(what.get("key", ""))
+            elif what.get("action") == "forget":
+                await self.sarvam.forget()
+            elif what.get("action") == "turn":
+                self.sarvam.turn(what.get("on"), what.get("voice"))
+            elif what.get("action") == "try" and self.voice and not self.busy:
+                self.answer = asyncio.create_task(self.read_out("Hi, I'm Kronos. This is how I sound."))
+        except CloudError as error:
+            await self.send(type="error", text=str(error))
+        await self.show_routine()
+
     async def show_routine(self, everywhere: bool = True):
-        state = {**self.skill.state(datetime.now()), "calendar": self.calendar.state(datetime.now()), "cloud": self.cloud.state()}
+        state = {**self.skill.state(datetime.now()), "calendar": self.calendar.state(datetime.now()), "cloud": self.cloud.state(),
+                 "sarvam": self.sarvam.state() if self.voice else None}
         for page in list(self.pages) if everywhere else [self]:
             await page.send(type="routine", **state)
 
@@ -123,15 +140,30 @@ class Chat:
         async for piece in plainly(self.model.reply(build(history, now, self.skill.background(), about_day))):
             yield piece
 
+    async def sound(self, sentence: str):
+        """Sarvam's voice if it is on and working, else the usual one, which then says the whole sentence."""
+        if self.sarvam.ready:
+            problem = self.sarvam.problem
+            try:
+                async for piece in self.sarvam.say(sentence):
+                    yield piece
+                return
+            except CloudError:
+                pass  # the page shows why
+            finally:
+                if self.sarvam.problem != problem:
+                    await self.show_routine()
+        yield await asyncio.to_thread(self.voice.speak, sentence)
+
     async def speak(self, sentences: asyncio.Queue):
         """Sends each sentence as sound, in order, until it gets None."""
         try:
             while (sentence := await sentences.get()) is not None:
-                sound = await asyncio.to_thread(self.voice.speak, sentence)
-                try:
-                    await self.socket.send_bytes(sound)
-                except (WebSocketDisconnect, RuntimeError):
-                    return
+                async for sound in self.sound(sentence):
+                    try:
+                        await self.socket.send_bytes(sound)
+                    except (WebSocketDisconnect, RuntimeError):
+                        return
         except Exception:
             logging.exception("Speaking failed")
             await self.send(type="error", text="The voice stopped working. You can still read the answer.")
@@ -254,6 +286,8 @@ class Chat:
                     await self.change_calendar(message)
                 elif kind == "cloud":
                     await self.change_cloud(message)
+                elif kind == "sarvam":
+                    await self.change_voice(message)
                 elif kind == "routine":
                     try:
                         self.skill.change(message, datetime.now())
@@ -311,10 +345,10 @@ async def keep_calendar_fresh(calendar: Calendar, pages: set[Chat]):
         await asyncio.sleep(CALENDAR_SECONDS)
 
 
-def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None) -> FastAPI:
+def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None, sarvam: Sarvam | None = None) -> FastAPI:
     data = Routine(store.db)
     skill, calendar = RoutineSkill(data, model), Calendar(data, calendar_http)
-    cloud = cloud or Cloud(data)
+    cloud, sarvam = cloud or Cloud(data), sarvam or Sarvam(data)
     pages: set[Chat] = set()
 
     @asynccontextmanager
@@ -331,6 +365,7 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
         finally:
             await calendar.close()
             await cloud.close()
+            await sarvam.close()
             await model.close()
             store.close()
 
@@ -344,7 +379,7 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
             await socket.close(1008)
             return
         await socket.accept()
-        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages).run()
+        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages, sarvam).run()
 
     page = ROOT / os.environ.get("ASSISTANT_PAGE", "frontend/dist")
     if page.exists():
