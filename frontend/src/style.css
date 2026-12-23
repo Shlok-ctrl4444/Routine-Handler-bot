@@ -110,8 +110,9 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; margin: 0; fl
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .name { display: flex; align-items: center; gap: 10px; }
 .name input { flex: 1; }
-ol.hint { list-style: decimal; padding-left: 20px; display: grid; gap: 6px; }
-ol.hint li { display: list-item; min-height: 0; }
+ol.hint, ul.hint { list-style: decimal; padding-left: 20px; display: grid; gap: 6px; }
+ol.hint li, ul.hint li { display: list-item; min-height: 0; }
+ul.hint { list-style: disc; gap: 2px; }
 .draft { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--panel-solid); border: 1px solid var(--gold); border-radius: 20px; max-height: 62%; animation: rise 0.25s ease-out; }
 .draft ul { overflow-y: auto; min-height: 0; }
 .draft li { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 4px 0; }

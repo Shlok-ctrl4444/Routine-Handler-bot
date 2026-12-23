@@ -20,7 +20,10 @@ from backend.tests.unseen_phone import UNSEEN
 
 
 class Host:
-    def __init__(self): self.sent, self.sounds, self.alarms, self.notes, self.keys = [], [], [], [], {}
+    def __init__(self):
+        self.sent, self.sounds, self.alarms, self.notes, self.keys = [], [], [], [], {}
+        self.acts, self.people, self.lock, self.works = [], [], False, True
+
     def send(self, page, text): self.sent.append((page, json.loads(text)))
     def sound(self, page, sound): self.sounds.append(sound)
     def speak(self, text): return text.encode()
@@ -28,6 +31,13 @@ class Host:
     def notify(self, text): self.notes.append(text)
     def get_key(self, name): return self.keys.get(name, "")
     def put_key(self, name, key): self.keys[name] = key
+    def locked(self): return self.lock
+    def apps(self): return json.dumps([{"name": n, "id": f"{n}/x"} for n in ("WhatsApp", "YouTube", "YouTube Music", "Phone", "Clock", "Instagram", "X", "Play Store")])
+    def contacts(self): return json.dumps([{"name": n, "number": number} for n, number in self.people]) if self.people else ""
+
+    def act(self, wish):
+        self.acts.append(json.loads(wish))
+        return self.works
 
     def wait(self, kind, page="main", count=1):
         for _ in range(300):

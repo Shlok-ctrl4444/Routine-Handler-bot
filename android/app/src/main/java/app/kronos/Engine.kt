@@ -2,6 +2,7 @@ package app.kronos
 
 import android.annotation.SuppressLint
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -27,6 +28,7 @@ object Engine {
     lateinit var ears: Ears
         private set
     private lateinit var speaker: Speaker
+    private lateinit var device: Device
     private val work = Executors.newSingleThreadExecutor()
     private val pages = ConcurrentHashMap<String, Page>()
 
@@ -42,6 +44,7 @@ object Engine {
         settings = Settings(app)
         keys = Keys(app)
         speaker = Speaker(app)
+        device = Device(app)
         ears = Ears(app)
         run {
             if (!Python.isStarted()) Python.start(AndroidPlatform(app))
@@ -96,6 +99,11 @@ object Engine {
     @Suppress("unused") fun speak(text: String): ByteArray = speaker.speak(text)
     @Suppress("unused", "FunctionName") fun get_key(name: String): String = keys.get(name)
     @Suppress("unused", "FunctionName") fun put_key(name: String, key: String) = keys.put(name, key)
+
+    @Suppress("unused") fun apps(): String = device.apps()
+    @Suppress("unused") fun contacts(): String = device.contacts()
+    @Suppress("unused") fun act(wish: String): Boolean = device.act(wish)
+    @Suppress("unused") fun locked(): Boolean = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     @Suppress("unused")
     fun alarm(at: Long) {

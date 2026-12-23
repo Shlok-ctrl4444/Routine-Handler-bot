@@ -75,6 +75,7 @@ class MainActivity : Activity() {
                 else -> go(Intent(ACTION_APP_NOTIFICATION_SETTINGS).putExtra(EXTRA_APP_PACKAGE, packageName))
             }
             "battery" -> go(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
+            "contacts" -> requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 4)
             "voice" -> go(Intent("com.android.settings.TTS_SETTINGS"))
             "teach" -> Engine.ears.teach()
             "forget" -> { Engine.settings.taught = emptyList(); Engine.note = "Forgotten." }

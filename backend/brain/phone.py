@@ -12,7 +12,7 @@ from backend.skills.routine.data import Routine
 from backend.skills.routine.skill import RoutineSkill, name_words
 from backend.skills.routine.times import DAY, clocks
 
-NO_CHAT = ("I can only look after your routine right now. Try \"what's next?\", \"remind me to call home at 7\" or \"add gym on Monday at 6 pm\". "
+NO_CHAT = ("I can look after your routine and open apps right now. Try \"open WhatsApp\", \"what's next?\", \"remind me to call home at 7\" or \"add gym on Monday at 6 pm\". "
            "For everyday chat, connect Cloud chat on the My routine page.")
 SHORT = {r"\b(thanks|thank you|thx)\b": "Any time.", r"^(hi|hello|hey|yo|good (morning|afternoon|evening))\b": "Hi! What can I do for you?",
          r"\b(bye|good ?night|see you)\b": "See you later.", r"^(ok|okay|cool|nice|great|got it|alright|never ?mind|yes|no|yeah)\b": "Okay."}

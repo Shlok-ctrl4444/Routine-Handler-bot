@@ -10,7 +10,7 @@ type Native = {
   playing(on: boolean): void;
   state(): string;
   set(name: string, on: boolean): void;
-  ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'voice'): void;
+  ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'voice' | 'contacts'): void;
   openApp(): void;
   close(): void;
 };
@@ -24,6 +24,7 @@ export type PhoneState = {
   overlay: boolean;
   notifications: boolean;
   battery: boolean;
+  contacts: boolean;
   /** How many recordings of the user's own "Hey Kronos" it knows. */
   taught: number;
   /** Progress or a result to show, such as "Say it again (2 of 3)". */

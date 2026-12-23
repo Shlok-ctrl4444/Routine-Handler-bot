@@ -14,6 +14,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager.LayoutParams
 import android.widget.FrameLayout
 import android.widget.TextView
+import java.lang.ref.WeakReference
 
 /** The character over whatever app is open, after "Hey Kronos". */
 class PopupActivity : Activity() {
@@ -22,6 +23,7 @@ class PopupActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        current = WeakReference(this)
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -71,5 +73,12 @@ class PopupActivity : Activity() {
         getSystemService(AudioManager::class.java).abandonAudioFocusRequest(quiet)
         page.close()
         super.onDestroy()
+    }
+
+    companion object {
+        private var current = WeakReference<PopupActivity>(null)
+
+        /** On the main thread. */
+        fun close() { current.get()?.finish() }
     }
 }

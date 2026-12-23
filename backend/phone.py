@@ -1,7 +1,8 @@
 """The assistant inside the Android app. There is no server: the app hands messages in and gets answers through `host`.
 
 host is android/app/src/main/java/app/kronos/Engine.kt, or a stand-in in the tests. Its methods:
-    send(page, text), sound(page, sound), speak(text) -> bytes, alarm(milliseconds), notify(text), get_key(name) -> str, put_key(name, key)
+    send(page, text), sound(page, sound), speak(text) -> bytes, alarm(milliseconds), notify(text), get_key(name) -> str, put_key(name, key),
+    locked() -> bool, apps() -> JSON, contacts() -> JSON, act(JSON) -> bool, which backend/skills/device.py explains
 """
 import asyncio
 import json
@@ -18,6 +19,7 @@ from backend.chat import Chat
 from backend.memory import database
 from backend.memory.database import transaction
 from backend.memory.store import Store
+from backend.skills.device import ABLE, Device, without_people
 from backend.skills.routine import reminders
 from backend.skills.routine.calendar import Calendar
 from backend.skills.routine.data import Routine
@@ -63,6 +65,22 @@ class Socket:
 
 class Page(Chat):
     visible = True
+    device: Device
+
+    def recent(self, conversation: int) -> list[dict]:
+        return without_people(super().recent(conversation))
+
+    async def think(self, conversation: int):
+        asked = self.skill.asked
+        # "Call Mom" may also be the answer to "What should I remind you about?"
+        if not (asked and asked.open and not asked.text and datetime.now() - asked.at < timedelta(minutes=10)):
+            message = self.store.recent(conversation)[-1]["content"]
+            if text := await self.device.answer(message, datetime.now(), [i["activity"] for i in self.skill.data.items()]):
+                self.source = "routine"
+                yield text
+                return
+        async for piece in super().think(conversation):
+            yield piece
 
     async def show_routine(self, everywhere: bool = True):
         await super().show_routine(everywhere)
@@ -129,7 +147,7 @@ class Phone:
         chat = Page(Socket(self.host, page), self.store, self.model, Voice(self.host) if aloud else None, self.skill, self.calendar,
                     self.cloud, self.turn, self.chats, self.sarvam)
         chat.usual = Voice(self.host)  # the voice can be chosen and heard here even when answers aren't read aloud
-        chat.plan_alarm = self._plan_alarm
+        chat.plan_alarm, chat.device, chat.able = self._plan_alarm, Device(self.host), ABLE
         self.pages[page] = chat, asyncio.create_task(chat.run())
         early, self.early = self.early, []
         for at, name, text in early:

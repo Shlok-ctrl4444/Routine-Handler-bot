@@ -38,6 +38,7 @@ class Chat:
         self.source: str | None = None  # who is writing the current answer
         self.answer: asyncio.Task | None = None
         self.last_used = time.monotonic()
+        self.able = ""  # what else this app can do, for the cloud model
 
     async def send(self, **message):
         try:
@@ -102,9 +103,12 @@ class Chat:
         for page in list(self.pages) if everywhere else [self]:
             await page.send(type="routine", **state)
 
+    def recent(self, conversation: int) -> list[dict]:
+        return self.store.recent(conversation)
+
     async def think(self, conversation: int):
         """Yields the answer to the newest message: from the routine skill if it can, else from a model."""
-        history, now = self.store.recent(conversation), datetime.now()
+        history, now = self.recent(conversation), datetime.now()
         previous = history[-2]["content"] if len(history) > 1 else ""
         self.source = "routine"
         if answer := await self.skill.answer(history[-1]["content"], previous, now, history[:-1]):
@@ -120,7 +124,7 @@ class Chat:
             try:
                 shared = self.skill.background() if self.cloud.shares else ""
                 day = about_day if self.cloud.shares else ""
-                async for piece in plainly(self.cloud.reply(build(self.cloud.may_see(history), now, shared, day))):
+                async for piece in plainly(self.cloud.reply(build(self.cloud.may_see(history), now, f"{self.able}\n\n{shared}".strip(), day))):
                     yield piece
                 return
             except CloudError:

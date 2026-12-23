@@ -27,8 +27,10 @@ class Settings(private val context: Context) {
     val notifications get() = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() && alarms
     val battery get() = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
+    val contacts get() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
     fun state(note: String): String = JSONObject()
         .put("wake", on("wake") && microphone).put("locked", on("locked")).put("aloud", on("aloud"))
-        .put("microphone", microphone).put("overlay", overlay).put("notifications", notifications).put("battery", battery)
+        .put("microphone", microphone).put("overlay", overlay).put("notifications", notifications).put("battery", battery).put("contacts", contacts)
         .put("taught", taught.size).put("note", note).toString()
 }

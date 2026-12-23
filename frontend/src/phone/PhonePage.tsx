@@ -40,6 +40,27 @@ export function PhonePage() {
       </section>
 
       <section>
+        <h2>Opening apps and more</h2>
+        <p className="hint">Say it after "Hey Kronos", or type it in the chat:</p>
+        <ul className="hint">
+          <li>"Open WhatsApp"</li>
+          <li>"Set an alarm for 6 AM" or "Set a timer for 10 minutes"</li>
+          <li>"Play lofi on YouTube" or "Take me to the station"</li>
+          <li>"Turn on the torch" or "Volume up"</li>
+          <li>"Call Mom" or "Text Mom I'm on my way"</li>
+        </ul>
+        <p className="hint">
+          Calls and messages always wait for your tap: I fill in the number or the text, and you press call or send. I look up names in your contacts, which stay on this
+          phone. I can't read or press things inside other apps.
+        </p>
+        {!state.contacts && (
+          <div className="actions">
+            <button onClick={() => phone!.ask('contacts')}>Allow contacts</button>
+          </div>
+        )}
+      </section>
+
+      <section>
         <h2>Voice</h2>
         <ul>{toggle('aloud', 'Read answers aloud in the app too')}</ul>
         <div className="actions">

@@ -77,6 +77,8 @@ It differs from the laptop in three ways:
 - It speaks with the phone's own voice, or with the Indian English voice from Sarvam if you add your key on the phone too.
 - Its data is its own. Copy your routine over once with a file from `data/backups/`, on the phone's My routine page.
 
+It also opens apps and does simple things on the phone: "open WhatsApp", "set an alarm for 6", "play lofi on YouTube", "call Mom". The rules are in [backend/skills/device.py](backend/skills/device.py) and [Device.kt](android/app/src/main/java/app/kronos/Device.kt) carries them out. It never calls or sends anything by itself: it fills in the number or the text and the user presses the button. Names are looked up on the phone, and only if the user allows contacts.
+
 After the phone restarts, Android only lets it listen again once you tap its notification.
 
 To build it you need JDK 17, the Android SDK (platform 36), Gradle 8.14 and Python 3.13:
