@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import firstModel from '../../../avatar/avatar.glb?url';
 import { AvatarController } from '../../../avatar/avatar-controller.js';
 import { LOOKS, backdropTexture, fitBackdrop, makePedestal, setPedestal } from '../../../avatar/backdrops.js';
+import { moveRoom } from '../room/Room';
 
 // This model is not in the repository. Without it the page shows the first character.
 const people = import.meta.glob<string>('../../../avatar/people/man.glb', { query: '?url', import: 'default', eager: true });
@@ -108,6 +109,7 @@ export async function createScene(host: HTMLElement) {
     if (now - last < FRAME_MS - 4 || !host.clientWidth) return;
     avatar.update(Math.min((now - last) / 1000, 0.1));
     voiceLight.intensity = 0.12 * avatar.level;
+    moveRoom(now, avatar.level);
     last = now;
     orbit.update();
     composer.render();

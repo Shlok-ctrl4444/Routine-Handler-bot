@@ -2,9 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Keyb
 import { Avatar } from '../avatar/Avatar';
 import { DraftCard } from '../routine/DraftCard';
 import { RoutinePage } from '../routine/RoutinePage';
+import { Room } from '../room/Room';
 import { SoundPrompt } from '../voice/SoundPrompt';
 import { TalkButton } from '../voice/TalkButton';
+import { Icon } from './Icon';
 import { useChat } from './useChat';
+import { Welcome } from './Welcome';
 
 export function Chat() {
   const { messages, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
@@ -13,6 +16,7 @@ export function Chat() {
   const thinking = state === 'thinking';
   const busy = state !== 'idle' || playing;
   const [draft, setDraft] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
 
@@ -26,14 +30,16 @@ export function Chat() {
     if (page === 'chat') setLastAlert('');
   }, [page, lastAlert, setLastAlert]);
 
-  const submit = (event?: FormEvent) => {
-    event?.preventDefault();
-    const text = draft.trim();
-    if (!text || thinking || !send({ type: 'text', text })) return;
+  const say = (text: string) => {
+    if (!text || thinking || !send({ type: 'text', text })) return false;
     void player?.wake();
     follow.current = true;
     setPage('chat');
-    setDraft('');
+    return true;
+  };
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault();
+    if (say(draft.trim())) setDraft('');
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -42,26 +48,49 @@ export function Chat() {
     }
   };
 
+  const empty = !messages.length && !thinking;
+  const cloud = routine?.cloud;
+  const mood = !connected
+    ? 'Connecting...'
+    : listening
+      ? 'Listening'
+      : thinking && !partial
+        ? 'Thinking'
+        : playing
+          ? 'Speaking'
+          : cloud?.on
+            ? `${cloud.name} cloud`
+            : 'On this computer';
+  const hint = listening ? 'Listening, let go to send' : player ? 'Type, or hold the mic' : 'Type a message';
+  // With text in the box, the round button sends it instead.
+  const typed = !listening && !!draft.trim();
+
   return (
-    <div className="app">
+    <div className={`app on-${page}${empty ? ' fresh' : ''}`}>
+      <Room />
       <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} />
       <main>
         <header>
-          <h1>Kronos</h1>
-          <nav>
-            <button aria-pressed={page === 'chat'} onClick={() => setPage('chat')}>
-              Chat
-            </button>
-            <button aria-pressed={page === 'routine'} onClick={() => setPage('routine')}>
-              My routine
-            </button>
-          </nav>
+          <div>
+            <h1>Kronos</h1>
+            <p className={listening || playing || thinking ? 'mood live' : connected ? 'mood' : 'mood off'}>{mood}</p>
+          </div>
           {page === 'chat' && (
-            <button onClick={() => send({ type: 'new' })} disabled={!connected || (!messages.length && !thinking)}>
-              New chat
+            <button className="round" aria-label="New chat" title="New chat" onClick={() => send({ type: 'new' })} disabled={!connected || empty}>
+              <Icon name="new" />
             </button>
           )}
         </header>
+        <nav>
+          <button aria-pressed={page === 'chat'} onClick={() => setPage('chat')}>
+            <Icon name="chat" />
+            Chat
+          </button>
+          <button aria-pressed={page === 'routine'} onClick={() => setPage('routine')}>
+            <Icon name="routine" />
+            My routine
+          </button>
+        </nav>
         {page === 'routine' && routine && <RoutinePage routine={routine} change={send} />}
         <div
           className="log"
@@ -72,12 +101,15 @@ export function Chat() {
           tabIndex={0}
           onScroll={({ currentTarget: el }) => (follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40)}
         >
-          {connected && !messages.length && !thinking && (
-            <p className="empty">
-              {routine?.items.length
-                ? "Talk about anything, ask what's next, or change your routine."
-                : 'Tell me about a usual day with times. For example: I wake at 7, work from 9 to 5 and go to bed at 11.'}
-            </p>
+          {connected && empty && (
+            <Welcome
+              routine={routine}
+              ask={say}
+              fill={(text) => {
+                setDraft(text);
+                box.current?.focus();
+              }}
+            />
           )}
           {messages.map((m) => (
             <div key={m.id} className={`message ${m.role}`}>
@@ -91,52 +123,57 @@ export function Chat() {
         {page === 'chat' && routine?.draft && !thinking && (
           <DraftCard draft={routine.draft} saved={routine.items} change={send} onEdit={() => setPage('routine')} />
         )}
-        {page === 'chat' && routine?.cloud.on && (
+        {page === 'chat' && cloud?.on && cloud.problem && (
           <p className="hint">
-            {routine.cloud.problem ? `${routine.cloud.problem} The local model is answering.` : `Cloud chat is on (${routine.cloud.name}).`}
+            {cloud.problem} The local model is answering.
           </p>
         )}
-        {page === 'routine' && lastAlert && <p role="alert">{lastAlert}</p>}
+        {page !== 'chat' && lastAlert && <p role="alert">{lastAlert}</p>}
         {player && <SoundPrompt player={player} />}
         <p className="status" role="status">
-          {!connected ? 'Connecting to Kronos...' : error}
+          {connected && error}
         </p>
-        {player && (
-          <TalkButton
-            disabled={!connected}
-            onStart={() => {
-              send({ type: 'stop' });
-              setError('');
-              void player.wake();
-              setPage('chat');
-              follow.current = true;
-            }}
-            onListening={(on) => {
-              setListening(on);
-              micOpen.current = on;
-            }}
-            onSound={send}
-            onProblem={setError}
-          />
-        )}
-        <form onSubmit={submit}>
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            rows={2}
-            maxLength={4000}
-            placeholder="Type a message"
-            aria-label="Message"
-            autoFocus
-          />
-          {busy && (thinking || !draft.trim()) ? (
-            <button type="button" className="stop" onClick={() => send({ type: 'stop' })}>
-              Stop
-            </button>
-          ) : (
-            <button className="send" disabled={!connected || !draft.trim()}>
-              Send
+        <form onSubmit={submit} className="composer">
+          <div className="field">
+            <textarea
+              ref={box}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKeyDown}
+              rows={1}
+              maxLength={4000}
+              placeholder={hint}
+              aria-label="Message"
+              autoFocus
+            />
+            {busy && (
+              <button type="button" className="round stop" aria-label="Stop" title="Stop" onClick={() => send({ type: 'stop' })}>
+                <Icon name="stop" />
+              </button>
+            )}
+          </div>
+          {player && (
+            <TalkButton
+              hidden={typed}
+              disabled={!connected}
+              onStart={() => {
+                send({ type: 'stop' });
+                setError('');
+                void player.wake();
+                setPage('chat');
+                follow.current = true;
+              }}
+              onListening={(on) => {
+                setListening(on);
+                micOpen.current = on;
+              }}
+              onSound={send}
+              onProblem={setError}
+            />
+          )}
+          {(typed || !player) && (
+            <button className="orb" aria-label="Send" title="Send" disabled={!connected || thinking || !draft.trim()}>
+              <Icon name="send" />
             </button>
           )}
         </form>
