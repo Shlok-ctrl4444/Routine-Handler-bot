@@ -1,7 +1,7 @@
 """The assistant inside the Android app. There is no server: the app hands messages in and gets answers through `host`.
 
 host is android/app/src/main/java/app/kronos/Engine.kt, or a stand-in in the tests. Its methods:
-    send(page, text), sound(page, sound), speak(text) -> bytes, alarm(milliseconds), notify(text), get_key() -> str, put_key(key)
+    send(page, text), sound(page, sound), speak(text) -> bytes, alarm(milliseconds), notify(text), get_key(name) -> str, put_key(name, key)
 """
 import asyncio
 import json
@@ -22,6 +22,7 @@ from backend.skills.routine import reminders
 from backend.skills.routine.calendar import Calendar
 from backend.skills.routine.data import Routine
 from backend.skills.routine.skill import RoutineSkill
+from backend.voice.sarvam import Sarvam
 
 CALENDAR_AGE = timedelta(minutes=30)  # read it again when it is older than this and the app is used
 CALENDAR_WAKE = timedelta(hours=2)  # and this often while the app is closed, if it should remind about events
@@ -30,11 +31,11 @@ BUSY_AGAIN = timedelta(seconds=20)
 
 
 class Passwords:
-    """The key is encrypted with one that Android's Keystore never gives out."""
+    """Keys are encrypted with one that Android's Keystore never gives out."""
 
-    def __init__(self, host): self.host = host
-    def get(self) -> str: return str(self.host.get_key() or "")
-    def put(self, key: str): self.host.put_key(key)
+    def __init__(self, host, name: str): self.host, self.name = host, name
+    def get(self) -> str: return str(self.host.get_key(self.name) or "")
+    def put(self, key: str): self.host.put_key(self.name, key)
 
 
 class Voice:
@@ -86,7 +87,8 @@ class Phone:
         self.store = Store(self.path)
         self.store.look_after()
         self.data = Routine(self.store.db)
-        self.cloud, self.calendar = Cloud(self.data, passwords=Passwords(self.host)), Calendar(self.data)
+        self.cloud, self.calendar = Cloud(self.data, passwords=Passwords(self.host, "cloud")), Calendar(self.data)
+        self.sarvam = Sarvam(self.data, passwords=Passwords(self.host, "sarvam"))
         self.model = PhoneModel(self.data, self.cloud)
         self.skill = self.model.skill = RoutineSkill(self.data, self.model)
         self.skill.while_open = ""
@@ -125,7 +127,8 @@ class Phone:
     async def _open(self, page: str, aloud: bool):
         await self._close(page)
         chat = Page(Socket(self.host, page), self.store, self.model, Voice(self.host) if aloud else None, self.skill, self.calendar,
-                    self.cloud, self.turn, self.chats)
+                    self.cloud, self.turn, self.chats, self.sarvam)
+        chat.usual = Voice(self.host)  # the voice can be chosen and heard here even when answers aren't read aloud
         chat.plan_alarm = self._plan_alarm
         self.pages[page] = chat, asyncio.create_task(chat.run())
         early, self.early = self.early, []
@@ -214,6 +217,7 @@ class Phone:
             await self._close(page)
         await self.calendar.close()
         await self.cloud.close()
+        await self.sarvam.close()
         self.store.close()
         problem = ""
         try:

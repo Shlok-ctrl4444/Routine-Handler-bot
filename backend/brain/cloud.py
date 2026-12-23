@@ -30,16 +30,19 @@ class PasswordStore:
     """Windows Credential Manager, or the same thing on another system."""
     SERVICE = "Routine assistant"  # the name from before Kronos; changing it would lose the saved key
 
+    def __init__(self, provider: str = NAME):
+        self.provider = provider
+
     def get(self) -> str:
         import keyring
-        return keyring.get_password(self.SERVICE, NAME) or ""
+        return keyring.get_password(self.SERVICE, self.provider) or ""
 
     def put(self, key: str):
         import keyring
         if key:
-            keyring.set_password(self.SERVICE, NAME, key)
-        elif keyring.get_password(self.SERVICE, NAME):
-            keyring.delete_password(self.SERVICE, NAME)
+            keyring.set_password(self.SERVICE, self.provider, key)
+        elif keyring.get_password(self.SERVICE, self.provider):
+            keyring.delete_password(self.SERVICE, self.provider)
 
 
 class Cloud:
