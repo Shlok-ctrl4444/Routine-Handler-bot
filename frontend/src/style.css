@@ -118,6 +118,8 @@ ol.hint li { display: list-item; min-height: 0; }
 .draft li span:first-child { flex: 1 1 100px; font-weight: 600; }
 .draft .removed { color: var(--soft); text-decoration: line-through; }
 
+/* Two narrow columns: no room for the tabs' pictures beside the name. */
+@media (min-width: 761px) and (max-width: 1000px) { nav svg { display: none; } }
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 38dvh minmax(0, 1fr); }
   .app.fresh.on-chat { grid-template-rows: 46dvh minmax(0, 1fr); }
