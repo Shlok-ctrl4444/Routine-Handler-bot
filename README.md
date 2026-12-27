@@ -30,7 +30,13 @@ It needs two more steps: `.venv\Scripts\pip install -r backend\requirements-voic
 
 ### The character
 
-The character is a marble Greek god with a gold laurel wreath, on a column in a gallery niche, with the voice set by `VOICE` in `backend/voice/voice.py`. The background is one word, `BACKGROUND` in `frontend/src/avatar/scene.ts`: `gallery`, `temple` or `sunset`. Run `npm run build` in `frontend` after changing it, or add `?background=temple` to the page address to try one first. His head comes from the statue scan "Mercury" by Joseph Nollekens (Usher Gallery, Lincoln), from [Three D Scans](https://threedscans.com). The 3D model is not in this repository: put your own `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. It needs the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when it is missing.
+The character is a marble Greek god with a gold laurel wreath, standing on an arc reactor over a technical grid, with the voice set by `VOICE` in `backend/voice/voice.py`. His head comes from the statue scan "Mercury" by Joseph Nollekens (Usher Gallery, Lincoln), from [Three D Scans](https://threedscans.com). The 3D model is not in this repository: put your own `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. It needs the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when it is missing.
+
+### The reactor lock
+
+Kronos opens on the arc reactor, with a tesseract inside. Drag it a quarter turn to open the page. Set a secret code, a PIN, or both on that screen or in My routine. The code is three marks on the scale, 30 degrees apart, entered by letting go at each one. The PIN is four digits. Either one opens it. After five wrong tries, each further one has to wait 30 seconds. The keyboard works too: arrow keys turn it and Enter enters a mark.
+
+The lock keeps people out of the page. It does not encrypt the saved chats, and someone who can use this computer's files or the browser's developer tools can get past it. On the laptop, clearing the browser's site data for 127.0.0.1 removes a forgotten code or PIN. Reminders are still spoken while it is locked.
 
 ## What you can say
 

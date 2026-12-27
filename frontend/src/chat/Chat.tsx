@@ -1,5 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../avatar/Avatar';
+import type { Scene } from '../avatar/scene';
+import type { Kind } from '../lock/code';
+import { Lock } from '../lock/Lock';
 import { DraftCard } from '../routine/DraftCard';
 import { RoutinePage } from '../routine/RoutinePage';
 import { Room } from '../room/Room';
@@ -9,6 +12,9 @@ import { Icon } from './Icon';
 import { useChat } from './useChat';
 import { Welcome } from './Welcome';
 
+/** The same as the flash's time to its peak in style.css. */
+const FLASH_MS = 1000;
+
 export function Chat() {
   const { messages, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
   const [page, setPage] = useState<'chat' | 'routine'>('chat');
@@ -16,6 +22,11 @@ export function Chat() {
   const thinking = state === 'thinking';
   const busy = state !== 'idle' || playing;
   const [draft, setDraft] = useState('');
+  const [scene, setScene] = useState<Scene | null>(null);
+  /** The reactor covers the page until it is turned. While it opens, the page is already on its way. */
+  const [lock, setLock] = useState<'shut' | 'opening' | null>('shut');
+  const [setup, setSetup] = useState<Kind | null>(null);
+  const locked = lock !== null;
   const box = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -24,6 +35,24 @@ export function Chat() {
   useLayoutEffect(() => {
     if (follow.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [messages, partial, thinking, page, routine?.draft]);
+
+  const shut = (choosing: Kind | null) => {
+    scene?.setLocked(true);
+    setSetup(choosing);
+    setLock('shut');
+  };
+  const open = useCallback(() => {
+    setLock('opening');
+    if (scene) scene.reactor.drive = 1.5;
+    void player?.wake(); // turning the reactor counts as the tap that sound needs
+    // The page changes at the brightest moment of the flash.
+    setTimeout(() => {
+      setLock(null);
+      setSetup(null);
+      scene?.setLocked(false);
+      box.current?.focus();
+    }, FLASH_MS);
+  }, [scene, player]);
 
   // On the chat page the reminder is already in the conversation.
   useEffect(() => {
@@ -66,10 +95,12 @@ export function Chat() {
   const typed = !listening && !!draft.trim();
 
   return (
-    <div className={`app on-${page}${empty ? ' fresh' : ''}`}>
+    <div className={`app on-${page}${empty ? ' fresh' : ''}${locked ? ' locked' : ''}`}>
       <Room />
-      <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} />
-      <main>
+      <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} locked={locked} onScene={setScene} />
+      {locked && <Lock key={setup} scene={scene} setup={setup} onSetup={setSetup} onOpen={open} />}
+      <div className={lock === 'opening' ? 'flash on' : 'flash'} />
+      <main inert={locked}>
         <header>
           <div>
             <h1>Kronos</h1>
@@ -91,7 +122,7 @@ export function Chat() {
             My routine
           </button>
         </nav>
-        {page === 'routine' && routine && <RoutinePage routine={routine} change={send} />}
+        {page === 'routine' && routine && <RoutinePage routine={routine} change={send} onLock={shut} />}
         <div
           className="log"
           hidden={page !== 'chat'}
@@ -144,7 +175,6 @@ export function Chat() {
               maxLength={4000}
               placeholder={hint}
               aria-label="Message"
-              autoFocus
             />
             {busy && (
               <button type="button" className="round stop" aria-label="Stop" title="Stop" onClick={() => send({ type: 'stop' })}>
