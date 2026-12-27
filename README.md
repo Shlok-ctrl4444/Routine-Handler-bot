@@ -35,9 +35,11 @@ The character is a marble Greek god with a gold laurel wreath, standing on an ar
 
 ### The reactor lock
 
-Kronos opens on the arc reactor, with a tesseract inside. Drag it a quarter turn to open the page. For a secret code, choose "Set a secret code" there or in My routine: three marks on the scale, 30 degrees apart, entered by letting go at each one. After five wrong tries, each further one has to wait 30 seconds. The keyboard works too: arrow keys turn it and Enter enters a mark.
+Kronos opens on the arc reactor, with a tesseract inside. Drag it a quarter turn to open the page. Set a secret code, a PIN, or both on that screen or in My routine. The code is three marks on the scale, 30 degrees apart, entered by letting go at each one. The PIN is four digits. Either one opens it. After five wrong tries, each further one has to wait 30 seconds. The keyboard works too: arrow keys turn it and Enter enters a mark.
 
-The lock keeps people out of the page. It does not encrypt the saved chats, and someone who can use this computer's files or the browser's developer tools can get past it. The code is kept in the browser, so clearing the site data for 127.0.0.1 removes a forgotten one. Reminders are still spoken while it is locked.
+On the phone, the fingerprint or screen lock of the phone itself also opens it, in case you forget. The phone app locks again when it was out of sight for a minute. "Hey Kronos" still answers without the code or PIN.
+
+The lock keeps people out of the page. It does not encrypt the saved chats, and someone who can use this computer's files or the browser's developer tools can get past it. On the laptop, clearing the browser's site data for 127.0.0.1 removes a forgotten code or PIN. Reminders are still spoken while it is locked.
 
 ## What you can say
 

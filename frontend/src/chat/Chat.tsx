@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../avatar/Avatar';
 import type { Scene } from '../avatar/scene';
-import { Lock } from '../lock/Lock';
+import type { Kind } from '../lock/code';
+import { Lock, useLockWhenAway } from '../lock/Lock';
 import { phone, useEars, usePhone } from '../phone/phone';
 import { missing, PhonePage } from '../phone/PhonePage';
 import { DraftCard } from '../routine/DraftCard';
@@ -29,7 +30,7 @@ export function Chat() {
   const [scene, setScene] = useState<Scene | null>(null);
   /** The reactor covers the page until it is turned. While it opens, the page is already on its way. */
   const [lock, setLock] = useState<'shut' | 'opening' | null>('shut');
-  const [setup, setSetup] = useState(false);
+  const [setup, setSetup] = useState<Kind | null>(null);
   const locked = lock !== null;
   const box = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -40,11 +41,12 @@ export function Chat() {
     if (follow.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [messages, partial, thinking, page, routine?.draft]);
 
-  const shut = (choosing: boolean) => {
+  const shut = (choosing: Kind | null) => {
     scene?.setLocked(true);
     setSetup(choosing);
     setLock('shut');
   };
+  useLockWhenAway(() => lock === null && shut(null));
   const open = useCallback(() => {
     setLock('opening');
     if (scene) scene.reactor.drive = 1.5;
@@ -52,7 +54,7 @@ export function Chat() {
     // The page changes at the brightest moment of the flash.
     setTimeout(() => {
       setLock(null);
-      setSetup(false);
+      setSetup(null);
       scene?.setLocked(false);
       if (!phone) box.current?.focus();
     }, FLASH_MS);
@@ -105,7 +107,7 @@ export function Chat() {
     <div className={`app on-${page}${empty ? ' fresh' : ''}${locked ? ' locked' : ''}`}>
       <Room />
       <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} locked={locked} onScene={setScene} />
-      {locked && <Lock key={String(setup)} scene={scene} setup={setup} onSetup={setSetup} onOpen={open} />}
+      {locked && <Lock key={setup} scene={scene} setup={setup} onSetup={setSetup} onOpen={open} />}
       <div className={lock === 'opening' ? 'flash on' : 'flash'} />
       <main inert={locked}>
         <header>

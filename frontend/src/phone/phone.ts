@@ -10,7 +10,7 @@ type Native = {
   playing(on: boolean): void;
   state(): string;
   set(name: string, on: boolean): void;
-  ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'voice' | 'contacts'): void;
+  ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'voice' | 'contacts' | 'unlock'): void;
   openApp(): void;
   close(): void;
 };
@@ -25,6 +25,8 @@ export type PhoneState = {
   notifications: boolean;
   battery: boolean;
   contacts: boolean;
+  /** The phone has a screen lock of its own, which can open the reactor too. */
+  secure: boolean;
   /** How many recordings of the user's own "Hey Kronos" it knows. */
   taught: number;
   /** Progress or a result to show, such as "Say it again (2 of 3)". */
@@ -35,7 +37,7 @@ export type Ears = { state: 'off' | 'waiting' | 'listening' | 'understanding' | 
 declare global {
   interface Window {
     KronosPhone?: Native;
-    fromKronos?: (kind: 'message' | 'sound' | 'ears' | 'phone', value: string) => void;
+    fromKronos?: (kind: 'message' | 'sound' | 'ears' | 'phone' | 'unlocked', value: string) => void;
   }
 }
 
@@ -49,6 +51,7 @@ export const isPlain = !!phone && new URLSearchParams(location.search).has('plai
 let ears: Ears = { state: 'off', heard: '' };
 let state: PhoneState | null = phone ? JSON.parse(phone.state()) : null;
 let link: PhoneSocket | null = null;
+const unlockers = new Set<() => void>();
 const watchers = new Set<() => void>();
 const watch = (watcher: () => void) => {
   watchers.add(watcher);
@@ -81,12 +84,19 @@ if (phone) {
   window.fromKronos = (kind, value) => {
     if (kind === 'message') link?.onmessage?.({ data: value });
     else if (kind === 'sound') link?.onmessage?.({ data: Uint8Array.from(atob(value), (c) => c.charCodeAt(0)).buffer });
+    else if (kind === 'unlocked') for (const unlock of unlockers) unlock();
     else {
       if (kind === 'ears') ears = JSON.parse(value);
       else state = JSON.parse(value);
       for (const watcher of watchers) watcher();
     }
   };
+}
+
+/** Calls back when the user has passed the phone's own screen lock. */
+export function onUnlocked(open: () => void) {
+  unlockers.add(open);
+  return () => void unlockers.delete(open);
 }
 
 export const useEars = () => useSyncExternalStore(watch, () => ears);

@@ -59,6 +59,11 @@ nav [aria-pressed='true'] { color: var(--accent); }
 .marks { display: flex; gap: 14px; margin-top: 12px; }
 .marks i { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--accent); transition: background-color 0.2s, box-shadow 0.2s; }
 .marks i.on { background: var(--accent); box-shadow: 0 0 14px var(--accent); }
+.pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 8px 14px; margin-top: 14px; outline: 0; }
+.pad button { min-width: 0; min-height: 48px; padding: 0; font: 600 22px Rajdhani, sans-serif; border-radius: 14px; }
+.typing .actions { margin-top: 6px; }
+.lock .actions { justify-content: inherit; }
+.lock.bare .turner { inset: auto; left: 50%; top: 42%; width: min(70vw, 50vh); aspect-ratio: 1; transform: translate(-50%, -50%); border: 14px solid #74d3ff40; box-shadow: 0 0 40px #74d3ff30, inset 0 0 40px #74d3ff30; }
 .flash { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; background: radial-gradient(circle at 50% 42%, #f2fcff, #8fdcff 35%, #2a8fd0cc 75%); transition: opacity 0.7s ease-out; }
 .flash.on { opacity: 1; transition: opacity 0.55s ease-in 0.45s; }
 

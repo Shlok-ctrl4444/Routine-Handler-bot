@@ -123,6 +123,7 @@ export async function createScene(host: HTMLElement, locked: boolean) {
   composer.addPass(new OutputPass());
 
   let shut = locked;
+  let typing = false;
   reactor.open = locked ? 0 : 1;
   let model: THREE.Object3D | null = null;
   let avatar: AvatarController | null = null;
@@ -144,11 +145,13 @@ export async function createScene(host: HTMLElement, locked: boolean) {
       // On a wide screen the text is in the corner; on a tall one it is below, and there is room to look down more steeply.
       const wide = camera.aspect > 1.6;
       const tilt = wide ? 0.86 : 1.02;
-      const away = Math.max(wide ? 2.95 : 3.9, 3.35 / camera.aspect);
+      // The keys of the PIN need the lower half, so the reactor moves up and back.
+      const up = typing && !wide;
+      const away = Math.max(wide ? 2.95 : 3.9, 3.35 / camera.aspect) * (up ? 1.3 : 1);
       orbit.target.set(0, 0, 0);
       camera.position.set(0, Math.sin(tilt) * away, Math.cos(tilt) * away);
       reactor.arrows.visible = wide && w >= 1200;
-      camera.setViewOffset(w, h, wide ? w * 0.09 : 0, h * (wide ? 0.01 : camera.aspect > 0.8 ? 0.13 : 0.09), w, h);
+      camera.setViewOffset(w, h, wide ? w * 0.09 : 0, h * (wide ? 0.01 : up ? 0.255 : camera.aspect > 0.8 ? 0.13 : 0.09), w, h);
     } else {
       orbit.target.set(0, 0.235, 0);
       if (!turnedByUser) camera.position.set(0.26, 0.56, 1.7);
@@ -255,6 +258,11 @@ export async function createScene(host: HTMLElement, locked: boolean) {
     disconnect() {
       sound = null;
       avatar?.disconnect();
+    },
+    /** Makes room for the PIN's keys. */
+    setTyping(on: boolean) {
+      typing = on;
+      aim();
     },
     /** Shuts the reactor over him, or shows him. */
     setLocked(on: boolean) {

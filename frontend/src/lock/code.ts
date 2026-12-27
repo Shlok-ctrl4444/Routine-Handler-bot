@@ -1,19 +1,23 @@
-/** The secret code of the reactor lock: three marks on its scale. It keeps people out of the page on this device. It does not encrypt anything. */
+/** The secrets of the reactor lock. It keeps people out of the page on this device. It does not encrypt anything. */
 
-export const MARKS = 3;
+/** How many marks make a code, and digits a PIN. */
+export const LENGTH = { code: 3, pin: 4 };
 /** Marks are this many degrees apart. */
 export const STEP = 30;
 const TRIES = 5;
 const WAIT_MS = 30_000;
 const KEY = 'kronos-lock';
 
-type Saved = { salt: string; hash: string; wrong: number; until: number };
+/** The two secrets that open the lock: marks on the reactor, or a PIN. Either one is enough. */
+export type Kind = 'code' | 'pin';
+type Secret = { salt: string; hash: string };
+type Saved = { code?: Secret; pin?: Secret; wrong: number; until: number };
 
-const read = (): Saved | null => {
+const read = (): Saved => {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    return JSON.parse(localStorage.getItem(KEY) ?? 'null') ?? { wrong: 0, until: 0 };
   } catch {
-    return null;
+    return { wrong: 0, until: 0 };
   }
 };
 const write = (saved: Saved) => localStorage.setItem(KEY, JSON.stringify(saved));
@@ -24,21 +28,28 @@ async function digest(code: number[], salt: string) {
   return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export const hasCode = () => !!read();
-export const removeCode = () => localStorage.removeItem(KEY);
-export async function saveCode(code: number[]) {
+export const has = (kind: Kind) => !!read()[kind];
+/** Whether opening it takes more than a turn. */
+export const isSecret = () => has('code') || has('pin');
+export function remove(kind: Kind) {
+  const { [kind]: _, ...rest } = read();
+  write({ ...rest, wrong: 0, until: 0 });
+}
+export async function save(kind: Kind, entered: number[]) {
   const salt = crypto.randomUUID();
-  write({ salt, hash: await digest(code, salt), wrong: 0, until: 0 });
+  const hash = await digest(entered, salt);
+  write({ ...read(), [kind]: { salt, hash }, wrong: 0, until: 0 });
 }
 
 /** Seconds until it may be tried again, or 0. */
-export const waiting = () => Math.max(0, Math.ceil(((read()?.until ?? 0) - Date.now()) / 1000));
+export const waiting = () => Math.max(0, Math.ceil((read().until - Date.now()) / 1000));
 
-export async function tryCode(code: number[]) {
+/** Wrong codes and wrong PINs count together. */
+export async function attempt(kind: Kind, entered: number[]) {
+  const secret = read()[kind];
+  if (!secret || waiting()) return false;
+  const right = (await digest(entered, secret.salt)) === secret.hash;
   const saved = read();
-  if (!saved) return true;
-  if (waiting()) return false;
-  const right = (await digest(code, saved.salt)) === saved.hash;
   const wrong = right ? 0 : saved.wrong + 1;
   // After five wrong tries, every further one has to wait.
   write({ ...saved, wrong, until: wrong >= TRIES ? Date.now() + WAIT_MS : 0 });

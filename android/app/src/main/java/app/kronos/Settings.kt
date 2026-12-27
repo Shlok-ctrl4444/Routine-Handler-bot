@@ -32,5 +32,6 @@ class Settings(private val context: Context) {
     fun state(note: String): String = JSONObject()
         .put("wake", on("wake") && microphone).put("locked", on("locked")).put("aloud", on("aloud"))
         .put("microphone", microphone).put("overlay", overlay).put("notifications", notifications).put("battery", battery).put("contacts", contacts)
+        .put("secure", context.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure)
         .put("taught", taught.size).put("note", note).toString()
 }

@@ -3,6 +3,7 @@ package app.kronos
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -79,6 +80,11 @@ class MainActivity : Activity() {
             "voice" -> go(Intent("com.android.settings.TTS_SETTINGS"))
             "teach" -> Engine.ears.teach()
             "forget" -> { Engine.settings.taught = emptyList(); Engine.note = "Forgotten." }
+            "unlock" -> {
+                @Suppress("DEPRECATION") // the replacement needs Android 11
+                val confirm = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Open Kronos", null)
+                if (confirm != null) startActivityForResult(confirm, 5)
+            }
             "import" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3)
         }
     }
@@ -98,6 +104,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
+        if (code == 5 && result == RESULT_OK) page.tell("unlocked", "")
         val file = data?.data?.takeIf { code == 3 && result == RESULT_OK } ?: return
         Engine.note = "Reading it..."
         Engine.run {

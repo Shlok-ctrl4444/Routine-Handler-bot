@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { phone } from '../phone/phone';
+import type { Kind } from '../lock/code';
 import { LockSection } from '../lock/LockSection';
 import { CalendarSection } from './CalendarSection';
 import { CloudSection } from './CloudSection';
@@ -7,7 +8,7 @@ import { PopUps } from './PopUps';
 import { VoiceSection } from './VoiceSection';
 import { DAY_NAMES, sayDate, sayTime, sayTimes, weekday, type Change, type Item, type RoutineState, type Settings } from './types';
 
-type Props = { routine: RoutineState; change: Change; onLock: (setup: boolean) => void };
+type Props = { routine: RoutineState; change: Change; onLock: (setup: Kind | null) => void };
 
 export function RoutinePage({ routine, change, onLock }: Props) {
   const { items, tasks, facts, done, today } = routine;
