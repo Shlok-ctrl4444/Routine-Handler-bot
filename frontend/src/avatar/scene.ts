@@ -8,7 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import firstModel from '../../../avatar/avatar.glb?url';
 import { AvatarController } from '../../../avatar/avatar-controller.js';
-import { LOOKS, backdropTexture, fitBackdrop, makePedestal, setPedestal } from '../../../avatar/backdrops.js';
+import { Reactor } from '../lock/reactor';
 import { phone } from '../phone/phone';
 import { moveRoom } from '../room/Room';
 
@@ -24,24 +24,69 @@ const WATCHED = 45;
 const SLOW_MS = 1000 / 22;
 const LEAST_SHARP = 0.75;
 
-/** The background: gallery, temple or sunset. Add ?background=temple to the address to try one. */
-const BACKGROUND = 'gallery';
+/** The reactor's size as the lock, and under Kronos, where its cage carries his turntable. */
+const SIZE = 0.5;
+const FLOOR_SIZE = 0.4;
 
-/** Draws the character inside `host`. Look and lighting match avatar/index.html. */
-export async function createScene(host: HTMLElement) {
+/** The floor: thin lines that fade out with distance. */
+function floor() {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  g.strokeStyle = '#4fb4e6';
+  for (let i = 0; i <= 24; i++) {
+    const at = (i / 24) * size;
+    g.globalAlpha = i % 4 ? 0.35 : 0.7;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(at, 0);
+    g.lineTo(at, size);
+    g.moveTo(0, at);
+    g.lineTo(size, at);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'destination-in';
+  const fade = g.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size / 2);
+  fade.addColorStop(0, '#000');
+  fade.addColorStop(1, '#0000');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, size, size);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.3, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  return mesh;
+}
+
+/** Dark blue with a glow behind the reactor, the same as the page's own background. */
+function backdrop() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const g = canvas.getContext('2d')!;
+  const fade = g.createRadialGradient(128, 112, 0, 128, 112, 170);
+  fade.addColorStop(0, '#1b4a68');
+  fade.addColorStop(0.55, '#102c40');
+  fade.addColorStop(1, '#0a1c2a');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 256, 256);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
+/** Draws the reactor inside `host`, and Kronos on it once it is open. */
+export async function createScene(host: HTMLElement, locked: boolean) {
+  await document.fonts.load('600 40px Rajdhani').catch(() => {}); // the scale is drawn with it
   const renderer = new THREE.WebGLRenderer();
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
   const scene = new THREE.Scene();
-  const asked = new URLSearchParams(location.search).get('background') ?? '';
-  const name = Object.hasOwn(LOOKS, asked) ? asked : BACKGROUND;
-  const look = LOOKS[name];
-  const background = backdropTexture(THREE, name);
+  const background = backdrop();
   scene.background = background;
-  const pedestal = makePedestal(THREE);
-  setPedestal(pedestal, look);
-  scene.add(pedestal);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.38;
@@ -50,64 +95,124 @@ export async function createScene(host: HTMLElement) {
     l.position.set(x, y, z);
     scene.add(l);
   };
-  light(look.key, look.keyPower, -0.6, 1, 1.4);
-  light(look.rim, look.rimPower, 1.3, 0.5, -0.9);
-  light(look.rim, look.rimPower, -1.3, 0.5, -0.9);
+  light(0xf2f8ff, 1.5, -0.6, 1, 1.4);
+  light(0x59bfff, 1.7, 1.3, 0.5, -0.9);
+  light(0x59bfff, 1.7, -1.3, 0.5, -0.9);
 
   const voiceLight = new THREE.PointLight(0x38d6ff, 0, 1.5);
   voiceLight.position.set(0, 0.12, 0.32);
   scene.add(voiceLight);
 
-  const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 10);
-  camera.position.set(0.25, 0.33, 1.7);
+  const reactor = new Reactor();
+  const ground = floor();
+  scene.add(reactor.root, ground);
+
+  const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 20);
   const orbit = new OrbitControls(camera, renderer.domElement);
-  orbit.target.set(0, 0.265, 0);
   orbit.enablePan = false;
   orbit.enableDamping = true;
   orbit.minDistance = 0.6;
-  orbit.maxDistance = 3.5;
-  orbit.maxPolarAngle = 1.75;
+  orbit.maxDistance = 4.5;
+  orbit.maxPolarAngle = 1.62;
 
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.45, 1);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.45, 1.1));
+  composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
+  let shut = locked;
+  reactor.open = locked ? 0 : 1;
+  let model: THREE.Object3D | null = null;
+  let avatar: AvatarController | null = null;
+  let state: 'idle' | 'listening' | 'thinking' = 'idle';
+  let sound: [AudioContext, AudioNode] | null = null;
+  let closed = false;
+
+  /** Puts the camera where it belongs for the lock or for Kronos. */
+  const aim = () => {
+    const { clientWidth: w, clientHeight: h } = host;
+    if (!w || !h) return;
+    camera.aspect = w / h;
+    orbit.enabled = !shut;
+    const size = shut ? SIZE : FLOOR_SIZE;
+    reactor.root.scale.setScalar(size);
+    reactor.root.position.y = shut ? 0 : -0.085 * size;
+    ground.position.y = reactor.root.position.y - 0.125 * size;
+    if (shut) {
+      // On a wide screen the text is in the corner; on a tall one it is below, and there is room to look down more steeply.
+      const wide = camera.aspect > 1.6;
+      const tilt = wide ? 0.86 : 1.02;
+      const away = Math.max(wide ? 2.95 : 3.9, 3.35 / camera.aspect);
+      orbit.target.set(0, 0, 0);
+      camera.position.set(0, Math.sin(tilt) * away, Math.cos(tilt) * away);
+      reactor.arrows.visible = wide && w >= 1200;
+      camera.setViewOffset(w, h, wide ? w * 0.09 : 0, h * (wide ? 0.01 : camera.aspect > 0.8 ? 0.13 : 0.09), w, h);
+    } else {
+      orbit.target.set(0, 0.235, 0);
+      if (!turnedByUser) camera.position.set(0.26, 0.56, 1.7);
+      camera.position.sub(orbit.target).setLength(Math.max(1.95, 1.72 / camera.aspect)).add(orbit.target);
+      camera.setViewOffset(w, h, 0, h * 0.02, w, h);
+    }
+    camera.lookAt(orbit.target);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  };
+  let turnedByUser = false;
+  orbit.addEventListener('start', () => (turnedByUser = true));
+
+  const resize = new ResizeObserver(() => {
+    const { clientWidth: w, clientHeight: h } = host;
+    if (!w || !h) return;
+    renderer.setSize(w, h);
+    composer.setSize(w, h);
+    aim();
+    draw(0);
+  });
+
   const dispose = () => {
+    closed = true;
     renderer.setAnimationLoop(null);
     resize.disconnect();
     orbit.dispose();
     composer.dispose();
     pmrem.dispose();
     background.dispose();
+    reactor.dispose();
     renderer.dispose();
     renderer.domElement.remove();
   };
-  const resize = new ResizeObserver(() => {
-    const { clientWidth: w, clientHeight: h } = host;
-    if (!w || !h) return;
-    renderer.setSize(w, h);
-    composer.setSize(w, h);
-    camera.aspect = w / h;
-    fitBackdrop(background, camera.aspect);
-    camera.position.sub(orbit.target).setLength(Math.max(1.85, 1.2 / camera.aspect)).add(orbit.target);
-    // Moves the character up a little, so the column under him shows.
-    camera.setViewOffset(w, h, 0, h * 0.06, w, h);
-    camera.updateProjectionMatrix();
-  });
 
-  let avatar: AvatarController;
-  try {
-    const { scene: model } = await new GLTFLoader().loadAsync(modelUrl);
-    scene.add(model);
-    avatar = new AvatarController(model);
-  } catch (error) {
-    dispose();
-    throw error;
-  }
+  let rise = 1;
+  const draw = (seconds: number) => {
+    avatar?.update(seconds);
+    const voice = avatar && !shut ? avatar.level : 0;
+    voiceLight.intensity = 0.12 * voice;
+    reactor.update(seconds, voice);
+    bloom.strength = shut ? 0.26 + 0.2 * Math.min(1.5, reactor.drive) : 0.3;
+    if (model) {
+      model.visible = !shut;
+      if (!shut) rise = Math.min(1, rise + seconds / 0.9);
+      const k = 1 - (1 - rise) ** 3;
+      model.scale.setScalar(0.4 + 0.6 * k);
+      model.position.y = -0.1 * (1 - k);
+    }
+    composer.render();
+  };
+
   host.append(renderer.domElement);
   resize.observe(host);
+
+  const arrived = new GLTFLoader().loadAsync(modelUrl).then((g) => {
+    if (closed) return;
+    model = g.scene;
+    model.visible = !shut;
+    scene.add(model);
+    avatar = new AvatarController(model);
+    avatar.setState(state);
+    if (sound) avatar.connect(...sound);
+  });
 
   let last = performance.now();
   let frames = 0;
@@ -127,13 +232,47 @@ export async function createScene(host: HTMLElement) {
   renderer.setAnimationLoop((now: number) => {
     // The small allowance stops screen timing jitter from skipping an extra frame.
     if (now - last < FRAME_MS - 4 || !host.clientWidth) return;
-    avatar.update(Math.min((now - last) / 1000, 0.1));
-    voiceLight.intensity = 0.12 * avatar.level;
-    moveRoom(now, avatar.level);
+    if (!shut) orbit.update();
+    draw(Math.min((now - last) / 1000, 0.1));
+    moveRoom(shut ? Math.min(1, reactor.drive) : (avatar?.level ?? 0));
     if (phone) keepUp(now - last);
     last = now;
-    orbit.update();
-    composer.render();
   });
-  return { avatar, dispose };
+
+  const caster = new THREE.Raycaster();
+  return {
+    reactor,
+    /** Resolves when Kronos himself is ready. */
+    arrived,
+    setState(next: typeof state) {
+      state = next;
+      avatar?.setState(next);
+    },
+    connect(context: AudioContext, node: AudioNode) {
+      sound = [context, node];
+      avatar?.connect(context, node);
+    },
+    disconnect() {
+      sound = null;
+      avatar?.disconnect();
+    },
+    /** Shuts the reactor over him, or shows him. */
+    setLocked(on: boolean) {
+      shut = on;
+      reactor.open = on ? 0 : 1;
+      reactor.drive = 0;
+      reactor.angle = 0;
+      rise = on ? 1 : 0;
+      turnedByUser = false;
+      aim();
+    },
+    /** Which way a point on the screen lies from the middle of the reactor, in degrees clockwise. */
+    angleAt(x: number, y: number) {
+      const box = renderer.domElement.getBoundingClientRect();
+      caster.setFromCamera(new THREE.Vector2(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2), camera);
+      return reactor.angleAt(caster.ray);
+    },
+    dispose,
+  };
 }
+export type Scene = Awaited<ReturnType<typeof createScene>>;

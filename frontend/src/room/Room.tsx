@@ -1,31 +1,28 @@
-import cool from './smoke-cool.webp';
-import warm from './smoke-warm.webp';
+const layers: { glow?: HTMLElement | null } = {};
 
-const layers: { warm?: HTMLElement | null; cool?: HTMLElement | null; glow?: HTMLElement | null } = {};
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-
-/** The gallery's light and smoke, behind the whole page. Without the character it stands still. */
+/** The technical drawing behind the whole page: a grid, a glow and measuring arcs at the sides. It costs nothing while it stands still. */
 export function Room() {
   return (
     <div className="room" aria-hidden="true">
-      <div ref={(el) => void (layers.warm = el)} className="smoke warm" style={{ backgroundImage: `url(${warm})` }} />
-      <div ref={(el) => void (layers.cool = el)} className="smoke cool" style={{ backgroundImage: `url(${cool})` }} />
+      <div className="grid" />
       <div ref={(el) => void (layers.glow = el)} className="glow" />
+      <svg className="gauge" viewBox="0 0 100 600" fill="none" stroke="currentColor">
+        <path d="M70 20Q10 300 70 580" strokeWidth="1.5" strokeDasharray="240 26" />
+        <path d="M88 70Q38 300 88 530" strokeWidth="7" strokeDasharray="1 7" />
+        <path d="M80 72Q30 300 80 528" />
+      </svg>
+      <svg className="gauge right" viewBox="0 0 100 600" fill="none" stroke="currentColor">
+        <path d="M70 20Q10 300 70 580" strokeWidth="1.5" strokeDasharray="240 26" />
+        <path d="M88 70Q38 300 88 530" strokeWidth="7" strokeDasharray="1 7" />
+        <path d="M80 72Q30 300 80 528" />
+      </svg>
     </div>
   );
 }
 
-/** Drifts the smoke, and brightens the glow with the voice. The character calls this as it draws, so the page never draws more often than he does. */
-export function moveRoom(now: number, level: number) {
-  const t = now / 1000;
-  if (layers.glow) {
-    layers.glow.style.opacity = (0.45 + 0.55 * level).toFixed(3);
-    layers.glow.style.transform = `scale(${(1 + 0.18 * level).toFixed(3)})`;
-  }
-  if (still.matches) return;
-  const drift = (el: HTMLElement | null | undefined, x: number, y: number, size: number) => {
-    if (el) el.style.transform = `translate3d(${x.toFixed(2)}%, ${y.toFixed(2)}%, 0) scale(${size.toFixed(4)})`;
-  };
-  drift(layers.warm, 9 * Math.sin(t / 13), 7 * Math.sin(t / 17 + 1), 1.08 + 0.08 * Math.sin(t / 19));
-  drift(layers.cool, 9 * Math.sin(t / 16 + 2), 8 * Math.sin(t / 11), 1.08 + 0.08 * Math.sin(t / 23 + 3));
+/** Brightens the glow with the voice, or while the reactor is turned. The scene calls this as it draws, so the page never draws more often than that. */
+export function moveRoom(level: number) {
+  if (!layers.glow) return;
+  layers.glow.style.opacity = (0.45 + 0.55 * level).toFixed(3);
+  layers.glow.style.transform = `scale(${(1 + 0.18 * level).toFixed(3)})`;
 }

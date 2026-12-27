@@ -34,6 +34,7 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
         view.setBackgroundColor(Color.TRANSPARENT)
         view.settings.javaScriptEnabled = true
         view.settings.mediaPlaybackRequiresUserGesture = false
+        view.settings.domStorageEnabled = true // keeps the lock's code
         view.settings.allowFileAccess = false
         view.settings.allowContentAccess = false
         view.webViewClient = object : WebViewClient() {

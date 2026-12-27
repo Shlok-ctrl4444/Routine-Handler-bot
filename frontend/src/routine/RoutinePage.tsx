@@ -1,14 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { phone } from '../phone/phone';
+import { LockSection } from '../lock/LockSection';
 import { CalendarSection } from './CalendarSection';
 import { CloudSection } from './CloudSection';
 import { PopUps } from './PopUps';
 import { VoiceSection } from './VoiceSection';
 import { DAY_NAMES, sayDate, sayTime, sayTimes, weekday, type Change, type Item, type RoutineState, type Settings } from './types';
 
-type Props = { routine: RoutineState; change: Change };
+type Props = { routine: RoutineState; change: Change; onLock: (setup: boolean) => void };
 
-export function RoutinePage({ routine, change }: Props) {
+export function RoutinePage({ routine, change, onLock }: Props) {
   const { items, tasks, facts, done, today } = routine;
   const [task, setTask] = useState('');
   const [day, setDay] = useState('');
@@ -77,6 +78,8 @@ export function RoutinePage({ routine, change }: Props) {
           <button disabled={!task.trim()}>Add</button>
         </form>
       </section>
+
+      <LockSection onLock={onLock} />
 
       <CalendarSection calendar={routine.calendar} change={change} />
 
@@ -180,7 +183,7 @@ let nextKey = 0;
 const toRows = (items: Item[]): Row[] => items.map((item) => ({ ...item, key: nextKey++ }));
 
 /** The weekly table. Edits stay on the page until Save. */
-function Table({ routine, change }: Props) {
+function Table({ routine, change }: Omit<Props, 'onLock'>) {
   const source = routine.draft ?? routine.items;
   const version = JSON.stringify(source);
   const [rows, setRows] = useState(() => toRows(source));
