@@ -39,7 +39,7 @@ class Chat:
     """One open page. Runs at most one answer at a time. socket has receive(), send_json() and send_bytes()."""
 
     def __init__(self, socket, store: Store, model, voice, skill: RoutineSkill, calendar: Calendar, cloud: Cloud,
-                 turn: asyncio.Lock, pages: set, sarvam: Sarvam, appolo: Companion | None = None):
+                 turn: asyncio.Lock, pages: set, sarvam: Sarvam, appolo: Companion | None = None, skills=None):
         self.socket, self.store, self.model, self.voice, self.turn = socket, store, model, voice, turn
         self.skill, self.calendar, self.cloud, self.pages = skill, calendar, cloud, pages
         self.sarvam, self.usual = sarvam, voice  # usual speaks when Sarvam can't
@@ -48,6 +48,7 @@ class Chat:
         self.last_used = time.monotonic()
         self.able = ""  # what else this app can do, for the cloud model
         self.appolo, self.who = appolo, "kronos"  # who is on the stage: "kronos" or "appolo"
+        self.skills = skills  # what Dynamis's stones hold; the skills themselves answer elsewhere
         self.passed = False  # whether APPOLO answered Kronos's last message, so "yes" may be for him
         if appolo:
             skill.keeps = False
@@ -371,6 +372,8 @@ class Chat:
         await self.show_history()
         await self.show_routine(everywhere=False)
         await self.show_memories(everywhere=False)
+        if self.skills:
+            await self.send(type="gems", gems=self.skills.state())
         await self.send(type="state", state="idle")
         try:
             while True:

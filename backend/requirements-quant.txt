@@ -1,0 +1,8 @@
+# QUANT, the skill behind Dynamis's index finger. Kronos and Apollo work without these.
+numpy==2.4.6
+pandas==3.1.2
+scipy==1.17.1
+statsmodels==0.15.0          # statistical tests and models
+arch==9.0.0                  # GARCH
+duckdb==2.0.1                # reads and writes the saved prices
+yfinance==1.9.0              # prices from Yahoo Finance, unofficial and for personal use

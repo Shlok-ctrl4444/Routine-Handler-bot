@@ -23,6 +23,7 @@ from backend.memory import database
 from backend.memory.database import transaction
 from backend.memory.store import Store
 from backend.skills.device import ABLE, Device, without_people
+from backend.skills.registry import for_phone
 from backend.skills.routine import reminders
 from backend.skills.routine.calendar import Calendar
 from backend.skills.routine.data import Routine
@@ -156,7 +157,7 @@ class Phone:
     async def _open(self, page: str, aloud: bool):
         await self._close(page)
         chat = Page(Socket(self.host, page), self.store, self.model, Voice(self.host) if aloud else None, self.skill, self.calendar,
-                    self.cloud, self.turn, self.chats, self.sarvam, self.appolo)
+                    self.cloud, self.turn, self.chats, self.sarvam, self.appolo, for_phone())
         chat.usual = Voice(self.host)  # the voice can be chosen and heard here even when answers aren't read aloud
         chat.plan_alarm, chat.device, chat.able = self._plan_alarm, Device(self.host), ABLE
         self.pages[page] = chat, asyncio.create_task(chat.run())

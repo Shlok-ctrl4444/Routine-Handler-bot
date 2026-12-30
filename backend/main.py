@@ -18,6 +18,8 @@ from backend.brain.cloud import Cloud
 from backend.brain.model import ROOT, LocalModel
 from backend.chat import Chat, keep_calendar_fresh, keep_checking
 from backend.memory.store import Store
+from backend.skills.framework import Line, Registry
+from backend.skills.registry import for_laptop
 from backend.skills.routine.calendar import Calendar
 from backend.skills.routine.data import Routine
 from backend.skills.routine.skill import RoutineSkill
@@ -29,7 +31,8 @@ PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
 ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in (PORT, 5173)}
 
 
-def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None, sarvam: Sarvam | None = None, appolo: Companion | None = None) -> FastAPI:
+def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None, sarvam: Sarvam | None = None, appolo: Companion | None = None,
+               skills: Registry | None = None) -> FastAPI:
     data = Routine(store.db)
     skill, calendar = RoutineSkill(data, model), Calendar(data, calendar_http)
     cloud, sarvam = cloud or Cloud(data), sarvam or Sarvam(data)
@@ -49,6 +52,8 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
             for loop in loops:
                 loop.cancel()
         finally:
+            if skills:
+                await skills.close()
             await calendar.close()
             await cloud.close()
             await sarvam.close()
@@ -67,7 +72,15 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
             await socket.close(1008)
             return
         await socket.accept()
-        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages, sarvam, appolo).run()
+        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages, sarvam, appolo, skills).run()
+
+    @app.websocket("/skills")
+    async def use_skills(socket: WebSocket):
+        if not skills or socket.headers.get("origin") not in ORIGINS:
+            await socket.close(1008)
+            return
+        await socket.accept()
+        await Line(socket, skills).run()
 
     page = ROOT / os.environ.get("ASSISTANT_PAGE", "frontend/dist")
     if page.exists():
@@ -82,7 +95,8 @@ def main():
     store.look_after()
     model = LocalModel(port=PORT + 1, url=os.environ.get("ASSISTANT_MODEL_URL"))
     server = uvicorn.Server(uvicorn.Config(
-        create_app(store, model, LocalVoice(ROOT / "models") if "--voice" in sys.argv else None, appolo=Companion(path.parent, Routine(store.db), model=model)),
+        create_app(store, model, LocalVoice(ROOT / "models") if "--voice" in sys.argv else None, appolo=Companion(path.parent, Routine(store.db), model=model),
+                   skills=for_laptop(path.parent)),
         host="127.0.0.1", port=PORT, log_level="warning"))
 
     async def run():

@@ -7,6 +7,7 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "plotly.js-dist-min": "^4.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.180.0"

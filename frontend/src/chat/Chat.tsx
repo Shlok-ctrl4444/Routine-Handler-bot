@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../avatar/Avatar';
 import type { Scene, Who } from '../avatar/scene';
 import { Greeting } from '../appolo/Greeting';
 import { MemoryPage } from '../appolo/MemoryPage';
+import { Dynamis } from '../dynamis/Dynamis';
+import type { Finger } from '../dynamis/gems';
 import type { Kind } from '../lock/code';
 import { Lock, useLockWhenAway } from '../lock/Lock';
 import { phone, useEars, usePhone } from '../phone/phone';
 import { missing, PhonePage } from '../phone/PhonePage';
 import { DraftCard } from '../routine/DraftCard';
 import { RoutinePage } from '../routine/RoutinePage';
+import { PAGES } from '../skills/pages';
 import { SoundPrompt } from '../voice/SoundPrompt';
 import { TalkButton } from '../voice/TalkButton';
 import { Waveform } from '../voice/Waveform';
@@ -33,6 +36,8 @@ function whereAfter() {
   if (!next.width || !next.height) return { x: 0, y: 0, w: now.width, h: now.height };
   return { x: next.x - now.x, y: next.y - now.y, w: next.width, h: next.height };
 }
+/** The stone's light needs this long to reach the heart, and then its skill opens. */
+const WAKE_MS = 1100;
 const NAMES: Record<Who, string> = { kronos: 'KRONOS', appolo: 'APOLLO' };
 /** Beginnings of things to say, behind the plus. */
 const STARTS: Record<Who, string[]> = {
@@ -42,8 +47,12 @@ const STARTS: Record<Who, string[]> = {
 const STEPS = { thinking: 'Thinking', extracting: 'Understanding', saving: 'Saving', retrieving: 'Looking it up' };
 
 export function Chat() {
-  const { messages, who, appolo, details, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
-  const [page, setPage] = useState<'chat' | 'routine' | 'memories' | 'phone'>('chat');
+  const { messages, who, appolo, details, gems, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
+  const [page, setPage] = useState<'chat' | 'routine' | 'memories' | 'phone' | 'dynamis'>('chat');
+  const [gem, setGem] = useState<Finger | null>(null);
+  /** The skill whose page covers this one. */
+  const [skill, setSkill] = useState<string | null>(null);
+  const [handProblem, setHandProblem] = useState('');
   const [holding, setListening] = useState(false);
   const ears = useEars();
   const listening = holding || ears.state === 'listening';
@@ -85,6 +94,34 @@ export function Chat() {
       if (!phone) box.current?.focus();
     }, wait);
   }, [scene, player]);
+
+  // Dynamis rises beside whoever is here while its page is open.
+  const raised = page === 'dynamis';
+  useEffect(() => {
+    if (!scene) return;
+    let left = false;
+    setHandProblem('');
+    scene.setGauntlet(raised, (finger) => setGem((now) => (now === finger ? null : finger))).then(
+      () => !left && scene.setGem(gemNow.current),
+      () => !left && setHandProblem('The hand could not be loaded, but the stones below still work.'),
+    );
+    return () => void (left = true);
+  }, [scene, raised]);
+  const gemNow = useRef(gem);
+  gemNow.current = gem;
+  useEffect(() => {
+    if (!raised) setGem(null);
+  }, [raised]);
+  useEffect(() => {
+    scene?.setGem(gem);
+    const next = gems?.find((g) => g.finger === gem);
+    if (!next?.ready || !next.skill || !PAGES[next.skill.id]) return;
+    const { id } = next.skill;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = setTimeout(() => setSkill(id), scene && !calm ? WAKE_MS : 0);
+    return () => clearTimeout(timer);
+  }, [scene, gem, gems]);
+  const Skill = skill && PAGES[skill];
 
   // On the chat page the reminder is already in the conversation.
   useEffect(() => {
@@ -170,10 +207,22 @@ export function Chat() {
   ];
 
   return (
-    <div className={`app on-${page}${empty ? ' fresh' : ''}${locked ? ' locked' : ''} with-${who}`}>
+    <div className={`app on-${page}${empty ? ' fresh' : ''}${locked ? ' locked' : ''}${skill && !locked ? ' skilled' : ''} with-${who}`}>
       <Avatar who={who} state={listening ? 'listening' : thinking && !partial ? state : error && who === 'appolo' ? 'error' : 'idle'} player={player} locked={locked} onScene={setScene} />
       {locked && <Lock key={setup} scene={scene} setup={setup} onSetup={setSetup} onOpen={open} />}
-      <main inert={locked}>
+      {Skill && (
+        <div className="skill" hidden={locked}>
+          <Suspense fallback={<p className="hint">Opening...</p>}>
+            <Skill
+              onClose={() => {
+                setSkill(null);
+                setGem(null);
+              }}
+            />
+          </Suspense>
+        </div>
+      )}
+      <main inert={locked || !!skill}>
         <header>
           <div>
             <h1 className="who">
@@ -214,6 +263,10 @@ export function Chat() {
               Memories
             </button>
           )}
+          <button aria-pressed={raised} onClick={() => setPage('dynamis')}>
+            <Icon name="hand" />
+            Dynamis
+          </button>
           {phone && (
             <button aria-pressed={page === 'phone'} onClick={() => setPage('phone')}>
               <Icon name="phone" />
@@ -228,6 +281,7 @@ export function Chat() {
         </button>
         <div className="side">
         {page === 'phone' && <PhonePage />}
+        {raised && <Dynamis gems={gems} chosen={gem} problem={handProblem} onChoose={setGem} />}
         {page === 'routine' && routine && <RoutinePage routine={routine} change={send} onLock={shut} />}
         {page === 'memories' && appolo && (
           <MemoryPage

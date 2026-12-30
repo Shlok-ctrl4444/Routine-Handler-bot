@@ -3,6 +3,7 @@ import type { CalendarChange, CloudChange, RoutineChange, RoutineState, VoiceCha
 import { popUp } from '../routine/PopUps';
 import type { AppoloState, MemoryChange, MemoryDetails } from '../appolo/types';
 import type { Who } from '../avatar/scene';
+import type { Gem } from '../dynamis/gems';
 import { calledFor, phone, PhoneSocket } from '../phone/phone';
 import { Player } from '../voice/player';
 
@@ -16,6 +17,7 @@ type ServerMessage =
   | { type: 'companion' | 'voice'; who: Who }
   | ({ type: 'appolo' } & AppoloState)
   | ({ type: 'memory' } & MemoryDetails)
+  | { type: 'gems'; gems: Gem[] }
   | { type: 'message'; who: Who; message: Message }
   | { type: 'alert'; message: Message; aloud: boolean }
   | { type: 'state'; state: Step }
@@ -34,6 +36,7 @@ export function useChat() {
   const onStage = useRef<Who>(calledFor);
   const [appolo, setAppolo] = useState<AppoloState | null>(null);
   const [details, setDetails] = useState<MemoryDetails | null>(null);
+  const [gems, setGems] = useState<Gem[] | null>(null);
   const [partial, setPartial] = useState('');
   const [state, setState] = useState<Step>('idle');
   const [player, setPlayer] = useState<Player | null>(null);
@@ -90,6 +93,9 @@ export function useChat() {
             break;
           case 'memory':
             setDetails(m);
+            break;
+          case 'gems':
+            setGems(m.gems);
             break;
           case 'message':
             show(m.who, (all) => [...all, m.message]);
@@ -163,5 +169,5 @@ export function useChat() {
     return true;
   }, []);
 
-  return { messages: chats[who], who, appolo, details, before, listening, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send };
+  return { messages: chats[who], who, appolo, details, gems, before, listening, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send };
 }

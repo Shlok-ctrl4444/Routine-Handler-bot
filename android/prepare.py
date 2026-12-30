@@ -58,11 +58,11 @@ def main():
     prepared = APP / "prepared"
     shutil.rmtree(prepared, ignore_errors=True)
     assets, python = prepared / "assets", prepared / "python"
-    shutil.copytree(page, assets / "page")
+    shutil.copytree(page, assets / "page", ignore=shutil.ignore_patterns("Quant-*", "plotly*"))  # QUANT runs on the laptop
     if people := list((assets / "page/assets").glob("man-*.glb")):  # the first character is only used when he is missing
         for unused in (assets / "page/assets").glob("avatar-*.glb"):
             unused.unlink()
-    shutil.copytree(ROOT / "backend", python / "backend", ignore=shutil.ignore_patterns("tests", "__pycache__", "main.py", "postgres.py", "manage.py", "*.txt"))
+    shutil.copytree(ROOT / "backend", python / "backend", ignore=shutil.ignore_patterns("tests", "__pycache__", "main.py", "postgres.py", "manage.py", "*.txt", "quant"))
     for archive, files in MODELS.items():
         with tarfile.open(download(archive)) as tar:
             for source, name in files.items():

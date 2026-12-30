@@ -8,6 +8,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import firstModel from '../../../avatar/avatar.glb?url';
 import { AvatarController } from '../../../avatar/avatar-controller.js';
+import { Gauntlet } from '../dynamis/gauntlet';
+import type { Finger } from '../dynamis/gems';
 import { Reactor } from '../lock/reactor';
 import { phone } from '../phone/phone';
 import { Arrival, PAGE_AT_MS, Scan, SPHERE, surface } from './arrival';
@@ -121,6 +123,10 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
   let model: THREE.Object3D | null = null;
   let avatar: AvatarController | null = null;
   let brain: Brain | null = null;
+  let gauntlet: Gauntlet | null = null;
+  /** Whether Dynamis is to be seen, and how far everyone has made room for it. */
+  let raised = false;
+  let room = 0;
   let scan: Scan | null = null;
   /** Where Kronos is, for the light that builds him, and how tall he is. */
   let form: Float32Array | null = null;
@@ -206,6 +212,7 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     scene.environment?.dispose();
     pmrem.dispose();
     brain?.dispose();
+    gauntlet?.dispose();
     arrival?.dispose();
     forget(scene);
     orbitals.dispose();
@@ -246,6 +253,11 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       if (model.visible) rise = Math.min(1, rise + seconds / 0.9);
       scan?.set(arrival && built ? arrival.shown : rise, top);
     }
+    gauntlet?.update(seconds, raised && !shut, calm.matches);
+    const make = raised && !shut && gauntlet ? 1 : 0;
+    room = calm.matches ? make : room + (make - room) * (1 - Math.exp(-4.5 * seconds));
+    if (Math.abs(make - room) < 0.001) room = make;
+    for (const one of [model, brain?.root]) one?.position.setX(-0.15 * room).setZ(-0.24 * room);
     const around = arrival ? arrival.sphere : shut ? 0 : 1;
     orbitals.update(seconds, voice, around, camera, renderer.domElement.height, calm.matches);
     composer.render();
@@ -338,6 +350,28 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
   });
 
   const caster = new THREE.Raycaster();
+  const aimAt = (x: number, y: number) => {
+    const box = renderer.domElement.getBoundingClientRect();
+    caster.setFromCamera(new THREE.Vector2(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2), camera);
+    return caster.ray;
+  };
+  // A tap on a stone. A drag turns the view instead.
+  let pressed: { x: number; y: number } | null = null;
+  let onGem: ((finger: Finger) => void) | null = null;
+  const stoneAt = (e: PointerEvent) => (raised && !shut && gauntlet && gauntlet.presence > 0.6 ? gauntlet.at(aimAt(e.clientX, e.clientY)) : null);
+  renderer.domElement.addEventListener('pointerdown', (e) => (pressed = { x: e.clientX, y: e.clientY }));
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    const still = pressed && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 8;
+    pressed = null;
+    const finger = still && stoneAt(e);
+    if (finger) onGem?.(finger);
+  });
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || !gauntlet) return;
+    gauntlet.near = stoneAt(e);
+    renderer.domElement.style.cursor = gauntlet.near ? 'pointer' : '';
+  });
+  let fetching: Promise<void> | null = null;
   return {
     reactor,
     /** Brings Kronos or APPOLO. Resolves when he is loaded. */
@@ -362,6 +396,31 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       sound = null;
       avatar?.disconnect();
       brain?.disconnect();
+    },
+    /** Raises Dynamis beside him, or puts it away. It is loaded the first time. Resolves when it is there. */
+    async setGauntlet(on: boolean, chosen: (finger: Finger) => void) {
+      raised = on;
+      onGem = chosen;
+      if (!on) {
+        if (gauntlet) gauntlet.chosen = gauntlet.near = null;
+        renderer.domElement.style.cursor = '';
+        return;
+      }
+      fetching ??= Gauntlet.load(!!phone).then((g) => {
+        if (closed) return g.dispose();
+        gauntlet = g;
+        scene.add(g.root);
+        g.root.visible = true;
+        prepare(g.root);
+      });
+      await fetching.catch((error: unknown) => {
+        fetching = null;
+        throw error;
+      });
+    },
+    /** Wakes a stone: its finger stretches and its light runs to the heart. Null puts it back to rest. */
+    setGem(finger: Finger | null) {
+      if (gauntlet) gauntlet.chosen = finger;
     },
     /** Makes room for the PIN's keys. */
     setTyping(on: boolean) {
@@ -397,9 +456,7 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     },
     /** Which way a point on the screen lies from the middle of the reactor, in degrees clockwise. */
     angleAt(x: number, y: number) {
-      const box = renderer.domElement.getBoundingClientRect();
-      caster.setFromCamera(new THREE.Vector2(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2), camera);
-      return reactor.angleAt(caster.ray);
+      return reactor.angleAt(aimAt(x, y));
     },
     dispose,
   };
