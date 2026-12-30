@@ -218,7 +218,7 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
     >
       <header>
         <div>
-          <h1>Kronos</h1>
+          <h1>KRONOS <b>APOLLO</b></h1>
           <p className={done ? 'mood live' : 'mood'}>{done ? 'Unlocked' : setup ? (pad ? 'New PIN' : 'New code') : 'Locked'}</p>
         </div>
       </header>

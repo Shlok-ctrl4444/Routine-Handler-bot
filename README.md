@@ -31,7 +31,7 @@ It needs two more steps: `.venv\Scripts\pip install -r backend\requirements-voic
 
 ### The character
 
-The character is a marble Greek god with a gold laurel wreath, standing on an arc reactor over a technical grid, with the voice set by `VOICE` in `backend/voice/voice.py`. His head comes from the statue scan "Mercury" by Joseph Nollekens (Usher Gallery, Lincoln), from [Three D Scans](https://threedscans.com). The 3D model is not in this repository: put your own `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. It needs the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when it is missing.
+The character is a marble Greek god with a gold laurel wreath, floating in a sphere of cyan and gold points on a black page, with the voice set by `VOICE` in `backend/voice/voice.py`. His head comes from the statue scan "Mercury" by Joseph Nollekens (Usher Gallery, Lincoln), from [Three D Scans](https://threedscans.com). The 3D model is not in this repository: put your own `man.glb` in `avatar/people/` and run `npm run build` in `frontend`. It needs the same object, material and blend shape names as `avatar/avatar.glb`, which is shown when it is missing.
 
 ### The reactor lock
 
@@ -77,7 +77,7 @@ The model sees what is saved and the last few messages, and only picks the actio
 
 ## APPOLO, the memory companion
 
-Kronos looks after your day, and APPOLO looks after what you want to remember. Choose one with the names at the top of the page, or start with "Appolo, ...". He has a voice, a conversation and a database of his own.
+Kronos looks after your day, and APPOLO looks after what you want to remember. Choose one with the names KRONOS and APOLLO at the top of the page, or start with "Appolo, ...". He has a voice, a conversation and a database of his own.
 
 - "Remember that I parked on level 3", "Don't let me forget that Priya is allergic to peanuts"
 - "Where did I park?", "What do you know about Priya?", "What did I do last week?"

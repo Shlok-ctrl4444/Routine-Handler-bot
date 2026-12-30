@@ -101,7 +101,7 @@ export function MemoryPage({ appolo, details, change, onKey, voices }: Props) {
                 disabled={!appolo.connected}
                 onChange={(e) => change({ type: 'memory', action: 'cloud', on: e.target.checked ? 'on' : 'off' })}
               />
-              Let Groq read what I tell APPOLO
+              Let Groq read what I tell APOLLO
             </label>
           </li>
         </ul>
@@ -121,7 +121,7 @@ export function MemoryPage({ appolo, details, change, onKey, voices }: Props) {
         <section>
           <h2>My voice</h2>
           <div className="name">
-            <select value={appolo.voice} aria-label="APPOLO's voice" onChange={(e) => change({ type: 'memory', action: 'voice', voice: e.target.value })}>
+            <select value={appolo.voice} aria-label="APOLLO's voice" onChange={(e) => change({ type: 'memory', action: 'voice', voice: e.target.value })}>
               <option value="bright">Bright and calm</option>
               <option value="low">Low and calm</option>
             </select>

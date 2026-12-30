@@ -7,7 +7,7 @@ export function Greeting({ appolo, ask, fill }: Props) {
   const known = appolo?.memories.filter((m) => m.status === 'active').length ?? 0;
   return (
     <div className="welcome">
-      <h2>I'm APPOLO, your memory</h2>
+      <h2>I'm APOLLO, your memory</h2>
       <p>
         {appolo?.problem ||
           (known

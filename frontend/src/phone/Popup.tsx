@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { Avatar } from '../avatar/Avatar';
 import { useChat } from '../chat/useChat';
 import { DraftCard } from '../routine/DraftCard';
-import { Room } from '../room/Room';
 import { phone, useEars } from './phone';
 
 /** What comes up over other apps after "Hey Kronos" or "Hey Appolo". It listens, answers aloud, listens once more, and goes away when nothing is said. */
@@ -39,7 +38,6 @@ export function Popup() {
   const listening = ears.state === 'listening';
   return (
     <div className={`popup with-${who}`}>
-      <Room />
       <Avatar who={who} state={listening ? 'listening' : state !== 'speaking' && !partial ? state : 'idle'} player={player} />
       <section aria-live="polite">
         {question && <p className="hint">{question}</p>}

@@ -13,6 +13,7 @@ import android.util.Log
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -38,6 +39,10 @@ object Engine {
             field = value
             tellPages()
         }
+
+    /** Whether the light is on, or null on a phone without one. */
+    val torch: Boolean? get() = if (::device.isInitialized) device.torch else null
+    fun torch(on: Boolean) = device.act(JSONObject().put("do", "torch").put("on", on).toString())
 
     fun start(app: Context) {
         context = app

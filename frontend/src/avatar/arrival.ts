@@ -5,7 +5,7 @@ import * as THREE from 'three';
 const CYAN = new THREE.Color('#4fd8f5');
 const GOLD = new THREE.Color('#f0b84a');
 /** The middle and size of the sphere the last particles spread into. */
-const SPHERE = { y: 0.301, radius: 0.29 };
+export const SPHERE = { y: 0.301, radius: 0.29 };
 /** The light starts here, on the reactor's coils. */
 const RING = { y: -0.03, radius: 0.28 };
 
@@ -184,6 +184,14 @@ export class Arrival {
   /** How much of him there is. */
   get shown() {
     return THREE.MathUtils.clamp((this.time - FORM - 0.02) / (FORM_FOR + 0.08), 0, 1);
+  }
+  /** The reactor falls away once its light has risen, from 1 to 0. */
+  get ground() {
+    return 1 - smooth(1.05, 1.7, this.time);
+  }
+  /** The sphere that stays, as the one made of this light fades. */
+  get sphere() {
+    return smooth(1.9, END - 0.1, this.time);
   }
   get over() {
     return this.time > END;

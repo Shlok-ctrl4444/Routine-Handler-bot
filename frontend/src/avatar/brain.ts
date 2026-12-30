@@ -8,7 +8,7 @@ export type BrainState = 'idle' | 'listening' | 'thinking' | 'extracting' | 'sav
 /** Each state has its own movement of light. Several fade into each other. */
 const WORK = { listening: 0, thinking: 1, extracting: 1, saving: 2, retrieving: 3 } as const;
 const HEIGHT = 0.3;
-const SIZE = 1.16;
+const SIZE = 0.92;
 
 const NOISE = /* glsl */ `
 float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -53,7 +53,6 @@ export class Brain {
   presence = 0;
   private uniforms = { time: { value: 0 }, voice: { value: 0 }, wrong: { value: 0 }, work: { value: new THREE.Vector4() }, here: { value: 0 } };
   private body = new THREE.Group();
-  private rings = new THREE.Group();
   private state: BrainState = 'idle';
   private audio: { analyser: AnalyserNode; node: AudioNode; wave: Float32Array<ArrayBuffer> } | null = null;
   private peak = 0.08;
@@ -67,14 +66,13 @@ export class Brain {
   private constructor(model: THREE.Object3D) {
     this.root.name = 'APPOLO';
     this.root.position.y = HEIGHT;
-    this.root.add(this.body, this.rings);
+    this.root.add(this.body);
     this.body.add(model);
     const surface = model.getObjectByName('brain') as THREE.Mesh;
     const fibres = model.getObjectByName('fibres') as THREE.LineSegments;
     surface.material = this.skin();
     fibres.material = this.nerve();
     this.made.push(surface.geometry, fibres.geometry, surface.material as THREE.Material, fibres.material as THREE.Material);
-    this.drawRings();
   }
 
   /** Dark blue tissue that is lit from inside, with a bright edge. */
@@ -149,33 +147,6 @@ export class Brain {
     });
   }
 
-  /** Two measuring rings around him, like a drawing of an instrument. */
-  private drawRings() {
-    const material = new THREE.LineBasicMaterial({ color: 0x4fb4e6, transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.made.push(material);
-    const ring = (radius: number, ticks: number, long: number) => {
-      const points: number[] = [];
-      const at = (a: number, r: number) => points.push(Math.cos(a) * r, 0, Math.sin(a) * r);
-      for (let i = 0; i < 180; i++) {
-        if (i % 45 > 41) continue; // four gaps
-        at((i / 180) * Math.PI * 2, radius);
-        at(((i + 1) / 180) * Math.PI * 2, radius);
-      }
-      for (let i = 0; i < ticks; i++) {
-        at((i / ticks) * Math.PI * 2, radius);
-        at((i / ticks) * Math.PI * 2, radius + (i % 6 ? long : long * 2));
-      }
-      const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-      this.made.push(geometry);
-      return new THREE.LineSegments(geometry, material);
-    };
-    const outer = ring(0.315, 72, 0.006);
-    const inner = ring(0.292, 36, -0.005);
-    outer.rotation.x = 0.1;
-    inner.rotation.x = -0.06;
-    this.rings.add(outer, inner);
-  }
-
   setState(state: BrainState) {
     this.state = state;
   }
@@ -224,9 +195,6 @@ export class Brain {
     this.body.rotation.set(0.05 + 0.02 * Math.sin(now * 0.5), 1.12 + 0.3 * Math.sin(now * 0.16), 0.015 * Math.sin(now * 0.37));
     this.body.position.y = 0.006 * Math.sin(now * 0.9);
     this.body.scale.setScalar(SIZE + 0.006 * Math.sin(now * 1.3) + 0.014 * this.level);
-    this.rings.rotation.y = now * 0.07;
-    this.rings.scale.setScalar(0.86 + 0.14 * this.presence);
-    this.rings.children[1].rotation.y = -now * (0.16 + 0.5 * u.work.value.lengthSq());
   }
 
   dispose() {

@@ -108,7 +108,7 @@ export function Avatar({ state, who = 'kronos', player, locked = false, onScene 
     setRound((n) => n + 1);
   };
   return (
-    <div className="avatar" ref={host} role="img" aria-label={who === 'appolo' ? 'APPOLO, a 3D human brain' : 'Kronos, the 3D character'}>
+    <div className="avatar" ref={host} role="img" aria-label={who === 'appolo' ? 'APOLLO, a 3D human brain' : 'Kronos, the 3D character'}>
       {!here && !locked && (
         <div className="missing">
           <p>{failed ? 'The character could not load. The chat still works.' : 'Loading the character...'}</p>

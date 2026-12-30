@@ -10,6 +10,7 @@ type Native = {
   playing(on: boolean): void;
   state(): string;
   set(name: string, on: boolean): void;
+  torch(on: boolean): void;
   ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'teach_appolo' | 'forget_appolo' | 'voice' | 'contacts' | 'unlock' | 'character'): void;
   openApp(): void;
   close(): void;
@@ -27,6 +28,8 @@ export type PhoneState = {
   notifications: boolean;
   battery: boolean;
   contacts: boolean;
+  /** Whether the light is on. Missing on a phone without one. */
+  torch?: boolean;
   /** The phone has a screen lock of its own, which can open the reactor too. */
   secure: boolean;
   /** How many recordings of the user's own "Hey Kronos" it knows. */

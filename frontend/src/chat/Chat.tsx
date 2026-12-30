@@ -9,9 +9,11 @@ import { phone, useEars, usePhone } from '../phone/phone';
 import { missing, PhonePage } from '../phone/PhonePage';
 import { DraftCard } from '../routine/DraftCard';
 import { RoutinePage } from '../routine/RoutinePage';
-import { Room } from '../room/Room';
 import { SoundPrompt } from '../voice/SoundPrompt';
 import { TalkButton } from '../voice/TalkButton';
+import { Waveform } from '../voice/Waveform';
+import { TORCH, TorchCard } from '../phone/TorchCard';
+import { Context } from './Context';
 import { Icon, MicIcon } from './Icon';
 import { useChat } from './useChat';
 import { Welcome } from './Welcome';
@@ -27,9 +29,16 @@ function whereAfter() {
   const next = picture.getBoundingClientRect();
   app.classList.add('locked');
   if (lock) lock.hidden = false;
+  // On a phone's other pages he isn't shown, so he stays where he is.
+  if (!next.width || !next.height) return { x: 0, y: 0, w: now.width, h: now.height };
   return { x: next.x - now.x, y: next.y - now.y, w: next.width, h: next.height };
 }
-const NAMES: Record<Who, string> = { kronos: 'Kronos', appolo: 'APPOLO' };
+const NAMES: Record<Who, string> = { kronos: 'KRONOS', appolo: 'APOLLO' };
+/** Beginnings of things to say, behind the plus. */
+const STARTS: Record<Who, string[]> = {
+  kronos: ['Remind me to ', 'I need to ', 'Add to my routine: ', 'Save in Appolo that '],
+  appolo: ['Remember that ', 'What do you know about ', 'Forget that '],
+};
 const STEPS = { thinking: 'Thinking', extracting: 'Understanding', saving: 'Saving', retrieving: 'Looking it up' };
 
 export function Chat() {
@@ -38,7 +47,9 @@ export function Chat() {
   const [holding, setListening] = useState(false);
   const ears = useEars();
   const listening = holding || ears.state === 'listening';
-  const setUp = missing(usePhone());
+  const device = usePhone();
+  const setUp = missing(device);
+  const [starts, setStarts] = useState(false);
   const thinking = state !== 'idle' && state !== 'speaking';
   const busy = state !== 'idle' || playing;
   const [draft, setDraft] = useState('');
@@ -108,27 +119,58 @@ export function Chat() {
 
   const empty = !messages.length && !thinking;
   const cloud = routine?.cloud;
-  const mood = !connected
-    ? 'Connecting...'
-    : listening
-      ? 'Listening'
-      : thinking && !partial
-        ? STEPS[state]
-        : playing
-          ? 'Speaking'
-          : (who === 'appolo' ? appolo?.cloud && appolo.connected : cloud?.on)
-            ? `${cloud?.name ?? 'Groq'} cloud`
-            : phone
-              ? 'On this phone'
-              : 'On this computer';
-  const talkHint = phone ? 'tap the mic' : 'hold the mic';
-  const hint = listening ? (phone ? 'Listening, tap when done' : 'Listening, let go to send') : phone || player ? `Type, or ${talkHint}` : 'Type a message';
+  const steps = thinking && !partial ? STEPS[state] : null;
+  const mood = connected ? 'Online and ready' : 'Connecting...';
+  const doing = !connected ? 'Offline' : listening ? 'Listening' : steps ? 'Thinking' : busy ? 'Speaking' : 'Idle';
+  const onCloud = who === 'appolo' ? appolo?.cloud && appolo.connected : cloud?.on;
+  const torch = phone ? device?.torch : undefined;
+  const hint = listening ? (phone ? 'Listening, tap when done' : 'Listening, let go to send') : phone || player ? `Or type to ${who === 'appolo' ? 'Apollo' : 'Kronos'}...` : 'Type a message';
   // With text in the box, the round button sends it instead.
   const typed = !listening && !!draft.trim();
+  const fill = (text: string) => {
+    setPage('chat');
+    setStarts(false);
+    setDraft(text);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(text.length, text.length);
+    });
+  };
+  /** Starts listening on the phone, or ends it. */
+  const talk = () => {
+    if (listening) return phone!.stopListening();
+    send({ type: 'stop' });
+    setPage('chat');
+    follow.current = true;
+    phone!.listen();
+  };
+  const waveHint = listening
+    ? phone ? 'Listening. Tap when done' : 'Listening. Let go to send'
+    : playing || state === 'speaking' || partial ? 'Tap to interrupt' : busy ? 'Tap to cancel' : phone ? 'Tap to talk' : player ? 'Hold the button to talk' : '';
+  const lastTorch = messages.filter((m) => m.role === 'assistant' && TORCH.test(m.content)).at(-1)?.id;
+  const chips: { icon: Parameters<typeof Icon>[0]['name']; label: string; lit?: boolean; run: () => void }[] = [
+    ...(torch === undefined ? [] : [{ icon: 'torch' as const, label: `Torch: ${torch ? 'On' : 'Off'}`, lit: torch, run: () => phone!.torch(!torch) }]),
+    ...(who === 'kronos'
+      ? [
+          { icon: 'routine' as const, label: 'Routine', run: () => setPage('routine') },
+          ...(phone
+            ? [
+                { icon: 'phone' as const, label: 'Phone', run: () => setPage('phone') },
+                { icon: 'timer' as const, label: 'Timer', run: () => fill('Set a timer for 5 minutes') },
+              ]
+            : []),
+          { icon: 'next' as const, label: "What's next?", run: () => void say("What's next?") },
+          { icon: 'chat' as const, label: 'My day', run: () => void say("What's my day look like?") },
+        ]
+      : [
+          { icon: 'memories' as const, label: 'Memories', run: () => setPage('memories') },
+          { icon: 'next' as const, label: "Today's plans", run: () => void say('What are my plans for today?') },
+          { icon: 'chat' as const, label: 'About me', run: () => void say('What do you remember about me?') },
+        ]),
+  ];
 
   return (
     <div className={`app on-${page}${empty ? ' fresh' : ''}${locked ? ' locked' : ''} with-${who}`}>
-      <Room />
       <Avatar who={who} state={listening ? 'listening' : thinking && !partial ? state : error && who === 'appolo' ? 'error' : 'idle'} player={player} locked={locked} onScene={setScene} />
       {locked && <Lock key={setup} scene={scene} setup={setup} onSetup={setSetup} onOpen={open} />}
       <main inert={locked}>
@@ -141,11 +183,18 @@ export function Chat() {
                 </button>
               ))}
             </h1>
-            <p className={listening || playing || thinking ? 'mood live' : connected ? 'mood' : 'mood off'}>{mood}</p>
+            <p className={connected ? 'mood' : 'mood off'}>{mood}</p>
           </div>
-          {page === 'chat' && (
-            <button className="round" aria-label="New chat" title="New chat" onClick={() => send({ type: 'new' })} disabled={!connected || empty}>
-              <Icon name="new" />
+          <button className="round" aria-label="New chat" title="New chat" onClick={() => { setPage('chat'); send({ type: 'new' }); }} disabled={!connected || empty}>
+            <Icon name="new" />
+          </button>
+          {phone && who === 'kronos' ? (
+            <button className="round" aria-label="Call a contact" title="Call a contact" onClick={() => (device?.contacts ? fill('Call ') : phone!.ask('contacts'))}>
+              <Icon name="person" />
+            </button>
+          ) : (
+            <button className="round" aria-label="About you" title="About you" onClick={() => setPage(who === 'kronos' ? 'routine' : 'memories')}>
+              <Icon name="person" />
             </button>
           )}
         </header>
@@ -157,7 +206,7 @@ export function Chat() {
           {who === 'kronos' ? (
             <button aria-pressed={page === 'routine'} onClick={() => setPage('routine')}>
               <Icon name="routine" />
-              My routine
+              My Routine
             </button>
           ) : (
             <button aria-pressed={page === 'memories'} onClick={() => setPage('memories')}>
@@ -172,6 +221,12 @@ export function Chat() {
             </button>
           )}
         </nav>
+        <Context routine={routine} torch={torch} model={onCloud ? (cloud?.name ?? 'Groq') : 'Local'} doing={doing} />
+        <button className="wave" disabled={!connected || (!busy && !phone)} onClick={() => (busy && !listening ? send({ type: 'stop' }) : talk())}>
+          <Waveform mode={listening ? 'listening' : playing ? 'speaking' : steps ? 'thinking' : 'idle'} player={player} />
+          <span>{waveHint}</span>
+        </button>
+        <div className="side">
         {page === 'phone' && <PhonePage />}
         {page === 'routine' && routine && <RoutinePage routine={routine} change={send} onLock={shut} />}
         {page === 'memories' && appolo && (
@@ -199,26 +254,22 @@ export function Chat() {
             <Greeting
               appolo={appolo}
               ask={say}
-              fill={(text) => {
-                setDraft(text);
-                box.current?.focus();
-              }}
+              fill={fill}
             />
           )}
           {connected && empty && who === 'kronos' && (
             <Welcome
               routine={routine}
               ask={say}
-              fill={(text) => {
-                setDraft(text);
-                box.current?.focus();
-              }}
+              fill={fill}
             />
           )}
-          {messages.map((m) => (
+          {messages.map((m) => phone && m.role === 'assistant' && TORCH.test(m.content) ? (
+            <TorchCard key={m.id} said={m.content === 'Torch on.'} now={m.id === lastTorch ? torch : undefined} />
+          ) : (
             <div key={m.id} className={`message ${m.role}`}>
               {m.content}
-              {m.source === 'cloud' && <small>{who === 'appolo' ? 'Understood by' : 'Answered by'} {routine?.cloud.name ?? 'the cloud'}</small>}
+              {m.source === 'cloud' && <small>{who === 'appolo' ? 'Understood by' : 'Answered by'} {routine?.cloud.name ?? 'the cloud'}{m.took !== undefined && ` • ${m.took.toFixed(1)}s`}</small>}
               {m.stopped && <small>Stopped</small>}
             </div>
           ))}
@@ -240,8 +291,25 @@ export function Chat() {
         <p className="status" role="status">
           {connected && error}
         </p>
+        {page === 'chat' && (
+          <div className="quick" role="group" aria-label="Quick actions">
+            {starts
+              ? STARTS[who].map((text) => (
+                  <button key={text} onClick={() => fill(text)}>{text.trim()}...</button>
+                ))
+              : chips.map((c) => (
+                  <button key={c.icon} className={c.lit ? 'lit' : undefined} onClick={c.run} disabled={!connected}>
+                    <Icon name={c.icon} />
+                    {c.label}
+                  </button>
+                ))}
+          </div>
+        )}
         <form onSubmit={submit} className="composer">
           <div className="field">
+            <button type="button" className="round plus" aria-label="Things to say" title="Things to say" aria-expanded={starts} onClick={() => setStarts(!starts)}>
+              <Icon name="new" />
+            </button>
             <textarea
               ref={box}
               value={draft}
@@ -265,13 +333,7 @@ export function Chat() {
               hidden={typed}
               disabled={!connected || ears.state === 'understanding'}
               aria-label={listening ? 'Listening, tap when done' : ears.state === 'understanding' ? 'One moment' : 'Tap to talk'}
-              onClick={() => {
-                if (listening) return phone!.stopListening();
-                send({ type: 'stop' });
-                setPage('chat');
-                follow.current = true;
-                phone!.listen();
-              }}
+              onClick={talk}
             >
               <MicIcon on={listening} />
             </button>
@@ -301,6 +363,7 @@ export function Chat() {
             </button>
           )}
         </form>
+        </div>
       </main>
     </div>
   );

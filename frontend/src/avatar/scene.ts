@@ -10,9 +10,9 @@ import firstModel from '../../../avatar/avatar.glb?url';
 import { AvatarController } from '../../../avatar/avatar-controller.js';
 import { Reactor } from '../lock/reactor';
 import { phone } from '../phone/phone';
-import { moveRoom } from '../room/Room';
-import { Arrival, PAGE_AT_MS, Scan, surface } from './arrival';
+import { Arrival, PAGE_AT_MS, Scan, SPHERE, surface } from './arrival';
 import { Brain, type BrainState } from './brain';
+import { Orbit } from './orbit';
 
 // This model is not in the repository. Without it the page shows the first character.
 const people = import.meta.glob<string>('../../../avatar/people/man.glb', { query: '?url', import: 'default', eager: true });
@@ -26,57 +26,30 @@ const WATCHED = 45;
 const SLOW_MS = 1000 / 22;
 const LEAST_SHARP = 0.75;
 
-/** The reactor's size as the lock, and under Kronos, where its cage carries his turntable. */
+/** The reactor's size as the lock, and while Kronos rises from it. */
 const SIZE = 0.5;
 const FLOOR_SIZE = 0.4;
 
-/** The floor: thin lines that fade out with distance. */
-function floor() {
-  const size = 1024;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d')!;
-  g.strokeStyle = '#4fb4e6';
-  for (let i = 0; i <= 24; i++) {
-    const at = (i / 24) * size;
-    g.globalAlpha = i % 4 ? 0.35 : 0.7;
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(at, 0);
-    g.lineTo(at, size);
-    g.moveTo(0, at);
-    g.lineTo(size, at);
-    g.stroke();
-  }
-  g.globalAlpha = 1;
-  g.globalCompositeOperation = 'destination-in';
-  const fade = g.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size / 2);
-  fade.addColorStop(0, '#000');
-  fade.addColorStop(1, '#0000');
-  g.fillStyle = fade;
-  g.fillRect(0, 0, size, size);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.3, depthWrite: false }));
-  mesh.rotation.x = -Math.PI / 2;
-  return mesh;
-}
+/** His turntable. He floats without it. */
+const TURNTABLE = ['base_body', 'beam', 'glow_base_inner', 'glow_base_outer'];
 
-/** Dark blue with a glow behind the reactor, the same as the page's own background. */
-function backdrop() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  const g = canvas.getContext('2d')!;
-  const fade = g.createRadialGradient(128, 112, 0, 128, 112, 170);
-  fade.addColorStop(0, '#1b4a68');
-  fade.addColorStop(0.55, '#102c40');
-  fade.addColorStop(1, '#0a1c2a');
-  g.fillStyle = fade;
-  g.fillRect(0, 0, 256, 256);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  return map;
+/** Takes the turntable away and gilds the trim of his armour. */
+function dress(model: THREE.Object3D) {
+  for (const name of TURNTABLE) {
+    const part = model.getObjectByName(name);
+    if (!part) continue;
+    part.removeFromParent();
+    forget(part);
+  }
+  model.traverse((thing) => {
+    for (const one of [(thing as THREE.Mesh).material ?? []].flat() as THREE.MeshStandardMaterial[]) {
+      if (one.name !== 'armour_trim' && one.name !== 'armour_seam') continue;
+      one.map = null;
+      one.color.set(0xe0a53a);
+      one.metalness = 1;
+      one.roughness = 0.28;
+    }
+  });
 }
 
 /** Frees what a model holds on the graphics chip. */
@@ -104,8 +77,7 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
   const scene = new THREE.Scene();
-  const background = backdrop();
-  scene.background = background;
+  scene.background = new THREE.Color(0x000000);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.38;
@@ -115,16 +87,16 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     scene.add(l);
   };
   light(0xf2f8ff, 1.5, -0.6, 1, 1.4);
-  light(0x59bfff, 1.7, 1.3, 0.5, -0.9);
-  light(0x59bfff, 1.7, -1.3, 0.5, -0.9);
+  light(0xf0b84a, 2.2, 1.3, 0.4, -0.8);
+  light(0x4fd8f5, 2, -1.3, 0.4, -0.8);
 
   const voiceLight = new THREE.PointLight(0x38d6ff, 0, 1.5);
   voiceLight.position.set(0, 0.12, 0.32);
   scene.add(voiceLight);
 
   const reactor = new Reactor(!!phone);
-  const ground = floor();
-  scene.add(reactor.root, ground);
+  const orbitals = new Orbit(!!phone);
+  scene.add(reactor.root, orbitals.root);
 
   const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 20);
   const orbit = new OrbitControls(camera, renderer.domElement);
@@ -141,7 +113,9 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
+  let arrival: Arrival | null = null;
   let shut = locked;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let typing = false;
   reactor.open = locked ? 0 : 1;
   let model: THREE.Object3D | null = null;
@@ -151,7 +125,6 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
   /** Where Kronos is, for the light that builds him, and how tall he is. */
   let form: Float32Array | null = null;
   let top = 0.5;
-  let arrival: Arrival | null = null;
   /** Where the picture will be on the page, seen from where it is now. */
   let after = { x: 0, y: 0, w: 1, h: 1 };
   let who = first;
@@ -160,10 +133,11 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
 
   /** Moves the reactor from the size of the lock, 0, to that of the floor under Kronos, 1. */
   const settle = (k: number) => {
-    const size = SIZE + (FLOOR_SIZE - SIZE) * k;
-    reactor.root.scale.setScalar(size);
-    reactor.root.position.y = -0.085 * size * k;
-    ground.position.y = reactor.root.position.y - 0.125 * size;
+    const left = arrival ? arrival.ground : shut ? 1 : 0;
+    const size = (SIZE + (FLOOR_SIZE - SIZE) * k) * left;
+    reactor.root.visible = left > 0.01;
+    reactor.root.scale.setScalar(Math.max(size, 0.001));
+    reactor.root.position.y = -0.085 * size * k - 0.12 * (1 - left);
   };
   /** Puts the camera where it belongs for the lock or for Kronos. While the lock opens, `part` is the place of his picture in this one. */
   const place = (lock: boolean, w: number, h: number, part?: typeof after) => {
@@ -180,11 +154,11 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       if (reactor.arrows) reactor.arrows.visible = wide && w >= 1200;
       camera.setViewOffset(w, h, wide ? w * 0.09 : 0, h * (wide ? 0.01 : up ? 0.255 : camera.aspect > 0.8 ? 0.13 : 0.09), w, h);
     } else {
-      orbit.target.set(0, 0.235, 0);
-      if (!turnedByUser) camera.position.set(0.26, 0.56, 1.7);
-      camera.position.sub(orbit.target).setLength(Math.max(1.95, 1.72 / camera.aspect)).add(orbit.target);
-      if (part) camera.setViewOffset(part.w, part.h, -part.x, part.h * 0.02 - part.y, w, h);
-      else camera.setViewOffset(w, h, 0, h * 0.02, w, h);
+      orbit.target.set(0, SPHERE.y, 0);
+      if (!turnedByUser) camera.position.set(0.2, SPHERE.y + 0.06, 1.6);
+      camera.position.sub(orbit.target).setLength(Math.max(1.58, 1.74 / camera.aspect)).add(orbit.target);
+      if (part) camera.setViewOffset(part.w, part.h, -part.x, -part.y, w, h);
+      else camera.clearViewOffset();
     }
     camera.lookAt(orbit.target);
     camera.updateProjectionMatrix();
@@ -234,7 +208,7 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     brain?.dispose();
     arrival?.dispose();
     forget(scene);
-    background.dispose();
+    orbitals.dispose();
     reactor.dispose();
     renderer.dispose();
     renderer.forceContextLoss(); // gives the memory back now, not at some later time
@@ -257,6 +231,7 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       arrival.update(seconds, renderer.domElement.height);
       reactor.open = arrival.opened;
       if (shut) aim();
+      else settle(1);
       if (arrival.over && !shut) endArrival();
     }
     const coming = !shut || (arrival?.shown ?? 0) > 0;
@@ -271,6 +246,8 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       if (model.visible) rise = Math.min(1, rise + seconds / 0.9);
       scan?.set(arrival && built ? arrival.shown : rise, top);
     }
+    const around = arrival ? arrival.sphere : shut ? 0 : 1;
+    orbitals.update(seconds, voice, around, camera, renderer.domElement.height, calm.matches);
     composer.render();
   };
 
@@ -292,6 +269,7 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     new GLTFLoader().loadAsync(modelUrl).then((g) => {
       if (closed) return;
       model = g.scene;
+      dress(model);
       model.visible = false;
       scene.add(model);
       form = surface(model, phone ? 2600 : 5200);
@@ -355,7 +333,6 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     if (now - last < FRAME_MS - 4 || !host.clientWidth) return;
     if (!shut) orbit.update();
     draw(Math.min((now - last) / 1000, 0.1));
-    moveRoom(shut ? Math.min(1, reactor.drive) : ((who === 'appolo' ? brain : avatar)?.level ?? 0));
     if (phone) keepUp(now - last);
     last = now;
   });
@@ -395,13 +372,12 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     unlock(part: typeof after) {
       if (!shut || arrival) return 0;
       after = part;
-      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const body = who === 'kronos' ? form : brain && surface(brain.root, phone ? 2600 : 5200);
       built = !!form && who === 'kronos';
       reactor.drive = 1.5;
-      arrival = new Arrival(body, calm);
+      arrival = new Arrival(body, calm.matches);
       scene.add(arrival.root);
-      return calm ? PAGE_AT_MS / 3 : PAGE_AT_MS;
+      return calm.matches ? PAGE_AT_MS / 3 : PAGE_AT_MS;
     },
     /** Shuts the reactor over him, or shows him. */
     setLocked(on: boolean) {

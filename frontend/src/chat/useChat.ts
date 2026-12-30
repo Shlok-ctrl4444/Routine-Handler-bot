@@ -6,7 +6,7 @@ import type { Who } from '../avatar/scene';
 import { calledFor, phone, PhoneSocket } from '../phone/phone';
 import { Player } from '../voice/player';
 
-export type Message = { id: number; role: 'user' | 'assistant'; content: string; stopped: boolean; source: 'routine' | 'rules' | 'local' | 'cloud' | null };
+export type Message = { id: number; role: 'user' | 'assistant'; content: string; stopped: boolean; /** Seconds until the answer began, when it was given on this page. */ took?: number; source: 'routine' | 'rules' | 'local' | 'cloud' | null };
 
 /** What is going on. The middle three are APPOLO's steps. */
 export type Step = 'idle' | 'thinking' | 'extracting' | 'saving' | 'retrieving' | 'speaking';
@@ -52,6 +52,8 @@ export function useChat() {
   useEffect(() => {
     let closed = false;
     let retry = 0;
+    let asked = 0;
+    let took: number | undefined;
     const show = (of: Who, change: (all: Message[]) => Message[]) => setChats((chats) => ({ ...chats, [of]: change(chats[of]) }));
     const connect = () => {
       const ws = phone ? new PhoneSocket() : new WebSocket(`ws://${location.host}/ws`);
@@ -102,18 +104,27 @@ export function useChat() {
             break;
           case 'state':
             setState(m.state);
+            if (m.state === 'thinking') {
+              asked = performance.now();
+              took = undefined;
+            }
             if (m.state === 'thinking') speaker.current?.expect();
             break;
           case 'routine':
             setRoutine(m);
             break;
           case 'token':
+            took ??= (performance.now() - asked) / 1000;
             setPartial((text) => text + m.text);
             break;
           case 'done':
             setPartial('');
             setState('idle');
-            if (m.message) show(m.who, (all) => [...all, m.message!]);
+            if (m.message) {
+              const message = { ...m.message, took: asked ? (took ?? (performance.now() - asked) / 1000) : undefined };
+              asked = 0;
+              show(m.who, (all) => [...all, message]);
+            }
             break;
           case 'error':
             setError(m.text);

@@ -25,6 +25,29 @@ import java.util.Locale
 
 /** Other apps and simple phone actions. backend/skills/device.py decides what the user meant; this only carries it out. */
 class Device(private val context: Context) {
+    /** Whether the light is on, whoever switched it. Null until Android has said so, and on a phone without one. */
+    @Volatile var torch: Boolean? = null
+        private set
+
+    init {
+        runCatching {
+            val cameras = context.getSystemService(CameraManager::class.java)
+            val light = withLight(cameras)
+            cameras.registerTorchCallback(object : CameraManager.TorchCallback() {
+                override fun onTorchModeChanged(id: String, on: Boolean) = tell(id, on)
+                override fun onTorchModeUnavailable(id: String) = tell(id, false) // the camera is in use
+
+                private fun tell(id: String, on: Boolean) {
+                    if (id != light || torch == on) return
+                    torch = on
+                    Engine.tellPages()
+                }
+            }, Handler(Looper.getMainLooper()))
+        }
+    }
+
+    private fun withLight(cameras: CameraManager) = cameras.cameraIdList.first { cameras.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+
     /** What the home screen can open. */
     fun apps(): String {
         val list = JSONArray()
@@ -121,8 +144,7 @@ class Device(private val context: Context) {
 
     private fun torch(on: Boolean) {
         val cameras = context.getSystemService(CameraManager::class.java)
-        val withLight = cameras.cameraIdList.first { cameras.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-        cameras.setTorchMode(withLight, on)
+        cameras.setTorchMode(withLight(cameras), on)
     }
 
     private fun volume(wish: JSONObject) {

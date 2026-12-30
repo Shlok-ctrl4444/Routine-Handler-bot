@@ -116,6 +116,7 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
             Engine.tellPages()
         }
 
+        @JavascriptInterface fun torch(on: Boolean) { Engine.torch(on) }
         @JavascriptInterface fun ask(what: String) = onScreen { this@Page.ask(what) }
         @JavascriptInterface fun openApp() = onScreen { this@Page.ask("app") }
         @JavascriptInterface fun close() = onScreen { activity.finish() }
