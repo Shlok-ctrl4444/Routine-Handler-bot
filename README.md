@@ -1,6 +1,6 @@
 # Kronos
 
-Kronos is a daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Beside him is APPOLO, a second companion in the shape of a brain, who remembers what you tell him. Every AI model runs on the laptop, unless you turn on the optional cloud chat.
+Kronos is a daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Beside him is APPOLO, a second companion in the shape of a brain, who remembers what you tell him, and Dynamis, a gauntlet whose stones hold skills such as QUANT, for market research. Every AI model runs on the laptop, unless you turn on the optional cloud chat or connect one of QUANT's models.
 
 **Status:** phases 1 (testing the laptop), 2 (text chat), 3 (the routine skill) and 5 (reminders and briefings) of 6 are done. The 3D character is on the page and a trial adds the voice. Phase 4, a faster voice, and phase 6, tuning the character, are left. It can also read your Google Calendar.
 
@@ -106,15 +106,42 @@ A copy is saved each day in `data/backups/appolo-<date>.json`, and the newest 7 
 
 The brain is made from published averages of human anatomy by [avatar/source/make_brain.py](avatar/source/make_brain.py). Its sources and licences are in [avatar/brain-LICENSE.txt](avatar/brain-LICENSE.txt).
 
+## Dynamis, the gauntlet
+
+The Dynamis tab shows a gauntlet beside the companion, with one stone on each finger. Tap a stone to wake it. The index finger holds **QUANT**. The other four are empty and say so.
+
+Which stone holds which skill is one table in [backend/skills/registry.py](backend/skills/registry.py), and how the stones look is in [frontend/src/dynamis/gems.ts](frontend/src/dynamis/gems.ts). To add a skill:
+
+1. Write a class with `open`, `ask`, `rest` and `close`, as in [backend/skills/framework.py](backend/skills/framework.py), in a folder of its own under `backend/skills/`.
+2. Fill in one `Gem` line with its name, the class, where it runs and what it may use: a data folder, stored keys, or the internet. It gets nothing it doesn't list.
+3. Add its page to [frontend/src/skills/pages.ts](frontend/src/skills/pages.ts).
+
+A skill's code is loaded when its stone is first opened. The hand is made by [avatar/source/make_dynamis.py](avatar/source/make_dynamis.py).
+
+### QUANT
+
+QUANT is a research tool for market data: prices, charts, indicators, statistics, options, strategies with backtests, portfolios and risk. It runs only on the laptop. Set it up once with `.venv\Scripts\pip install -r backend\requirements-quant.txt`.
+
+- **Numbers come from Python, never from a model.** A model only chooses which tool to run and explains its result. Each result says whether it is observed, estimated, simulated or hypothetical, and lists its data and assumptions.
+- **Prices** come from Yahoo Finance (unofficial, for personal use), from Upstox with your own access token, or from a CSV file. A failed provider is reported, never replaced by another.
+- **Backtests** trade at the next bar's open, include costs, and hold back the last 30% of the period. Rules can't see future prices. Past results don't promise future ones.
+- **Experiments** are saved with their settings, package versions and a fingerprint of the data, and can be run again.
+- **Models are optional.** The forms work without one, and so do simple requests such as "Plot RELIANCE with RSI and EMA 50". For other questions, connect GLM-4.7 Flash on Cloudflare Workers AI, Gemini 3.8 Flash, or both, in QUANT's Settings. Neither stands in for the other. With a free Gemini key, Google may use what is sent to improve its products.
+- **Privacy.** A model gets your question, QUANT's own conversation and the main numbers of its results. Kronos's chats and APPOLO's memories are never sent. Keys are kept in Windows Credential Manager.
+- **Memory.** It works in a process of its own, which starts when you open QUANT and ends five minutes after you leave.
+
+Its data is in `data/quant`, apart from Kronos's and APPOLO's: prices as Parquet files read with DuckDB, and experiments in SQLite. The daily backups don't include it.
+
 ## The phone app (Android)
 
 [android/](android/) is the same assistant as an app for Android 8 or newer, without the laptop. It listens for "Hey Kronos" and "Hey Appolo" in the background and brings up the one you called over whatever is open. Reminders arrive while it is closed. The wake word, the speech recognition and the routine all run on the phone.
 
-It differs from the laptop in three ways:
+It differs from the laptop in four ways:
 
 - There is no 4B model. Fixed rules in [backend/brain/phone.py](backend/brain/phone.py) understand routine requests. If you turn cloud chat on and let it see your routine, Groq helps when the rules are unsure. Ordinary conversation needs cloud chat.
 - It speaks with the phone's own voice, or with the Indian English voice from Sarvam if you add your key on the phone too.
 - Its data is its own. Copy your routine over once with a file from `data/backups/`, on the phone's My routine page.
+- Dynamis and its stones are there, but QUANT runs only on the laptop.
 
 It also opens apps and does simple things on the phone: "open WhatsApp", "set an alarm for 6", "play lofi on YouTube", "call Mom". The rules are in [backend/skills/device.py](backend/skills/device.py) and [Device.kt](android/app/src/main/java/app/kronos/Device.kt) carries them out. It never calls or sends anything by itself: it fills in the number or the text and the user presses the button. Names are looked up on the phone, and only if the user allows contacts.
 

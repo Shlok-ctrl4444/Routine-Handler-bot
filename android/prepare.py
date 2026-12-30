@@ -59,6 +59,9 @@ def main():
     shutil.rmtree(prepared, ignore_errors=True)
     assets, python = prepared / "assets", prepared / "python"
     shutil.copytree(page, assets / "page", ignore=shutil.ignore_patterns("Quant-*", "plotly*"))  # QUANT runs on the laptop
+    for hand in (assets / "page/assets").glob("dynamis-*.glb"):  # the phone shows the lighter one
+        if not hand.name.startswith("dynamis-small"):
+            hand.unlink()
     if people := list((assets / "page/assets").glob("man-*.glb")):  # the first character is only used when he is missing
         for unused in (assets / "page/assets").glob("avatar-*.glb"):
             unused.unlink()
