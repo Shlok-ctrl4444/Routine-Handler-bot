@@ -17,7 +17,9 @@ from backend.tests.test_phone import Host
     ("My locker number is 214, save that in Appolo", "remember that My locker number is 214"),
     ("I parked on level 3 and remember it with Appolo", "remember that I parked on level 3"),
     ("tell Appolo that Priya is allergic to peanuts", "remember that Priya is allergic to peanuts"),
-    ("Can you tell Appolo I like tea?", "remember that I like tea?"),
+    ("Can you tell Appolo I like tea?", "remember that I like tea"),
+    ("Can you remember that my rent is 9000?", "remember that my rent is 9000"),
+    ("Kronos, could you save in Appolo that Priya likes mangoes?", "remember that Priya likes mangoes"),
     ("ask Appolo to remember that I like tea", "remember that I like tea"),
     ("Please store my passport number 1234 in Appolo's memory", "remember that my passport number 1234"),
     ("add to appolo's memory I moved to Pune", "remember that I moved to Pune"),
@@ -30,11 +32,11 @@ from backend.tests.test_phone import Host
     ("don't forget that my mom hates loud music", "remember that my mom hates loud music"),
 ])
 def test_what_goes_to_appolo(said, given):
-    assert passed_on(said).rstrip("?") == given.rstrip("?")
+    assert passed_on(said) == given
 
 
 @pytest.mark.parametrize("said", ["remember to call home at 7", "Remind me to buy milk", "save it", "save that", "yes, save that", "Don't forget to water the plants", "add gym at 6", "add milk to my list",
-                                  "do you remember when we met?", "remember me?", "who is Appolo?", "is Appolo better than you?", "keep going", "put lunch at 2", "tell me a story", "ask me something", "note that for tomorrow",
+                                  "do you remember when we met?", "can you remember when we met?", "can you remember me?", "can you remember to call home?", "remember me?", "who is Appolo?", "is Appolo better than you?", "keep going", "put lunch at 2", "tell me a story", "ask me something", "note that for tomorrow",
                                   "make a plan for tomorrow", "let me sleep", "I love chess"])
 def test_what_stays_with_kronos(said):
     assert passed_on(said, "I like tea") is None

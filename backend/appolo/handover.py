@@ -24,7 +24,10 @@ SAVED, FROM = "Saved in Appolo: ", "From Appolo: "
 
 def passed_on(message: str, previous: str = "") -> str | None:
     """What to give APPOLO, in words he understands, or None when the message is for Kronos. previous is what the user said before it, for "save that in Appolo"."""
-    s = POLITE.sub("", message.replace("’", "'").strip()).strip()
+    asked = message.replace("’", "'").strip()
+    s = POLITE.sub("", asked).strip()
+    if re.match(r"(?:.*?\W)?(?:can|could|will|would) you\b", asked[:len(asked) - len(s)], re.I):
+        s = s.rstrip(" ?")  # "can you save ...?" asks for it, what is saved is no question
     if m := TOLD.match(s):
         return _told(m[1].lower(), m[2].strip(), previous)
     if (m := THEN.match(s)) and not re.fullmatch(rf"{SAVE}", m[1].strip(), re.I):
