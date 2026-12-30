@@ -6,6 +6,7 @@ import time
 from datetime import datetime
 
 from backend.appolo.companion import Companion
+from backend.appolo.handover import in_kronos_words, passed_on, without_memories
 from backend.appolo.names import addressed
 from backend.appolo.say import spoken
 from backend.brain.cloud import Cloud, CloudError
@@ -15,7 +16,7 @@ from backend.memory.database import transaction
 from backend.memory.store import Store
 from backend.skills.routine import reminders
 from backend.skills.routine.calendar import Calendar, CalendarError
-from backend.skills.routine.skill import RoutineSkill
+from backend.skills.routine.skill import CALLED, RoutineSkill
 from backend.voice.sarvam import Sarvam
 from backend.voice.voice import HEARING_RATE, MAX_SECONDS, Sentences
 
@@ -28,6 +29,10 @@ except ImportError:  # the phone app has no web server
 MAX_MESSAGE = 4000
 CHECK_SECONDS = 2  # how often reminders are looked at
 CALENDAR_SECONDS = 600  # how often Google Calendar is read
+
+
+async def no_step(step: str):
+    pass
 
 
 class Chat:
@@ -43,6 +48,9 @@ class Chat:
         self.last_used = time.monotonic()
         self.able = ""  # what else this app can do, for the cloud model
         self.appolo, self.who = appolo, "kronos"  # who is on the stage: "kronos" or "appolo"
+        self.passed = False  # whether APPOLO answered Kronos's last message, so "yes" may be for him
+        if appolo:
+            skill.keeps = False
 
     async def send(self, **message):
         try:
@@ -126,6 +134,35 @@ class Chat:
             await self.show_memories()
         yield answer.text
 
+    async def give_appolo(self, text: str) -> str:
+        """Has APPOLO save or look something up from Kronos's conversation, and returns his answer in Kronos's words."""
+        self.source, self.passed = "routine", True
+        answer = await self.appolo.answer(text, no_step)
+        if answer.changed:
+            await self.show_memories()
+        return in_kronos_words(answer.text)
+
+    async def as_kronos(self, conversation: int):
+        """Kronos's answer. What is to be remembered goes to APPOLO, and so does a question that only his memories can answer."""
+        if not self.appolo:
+            async for piece in self.think(conversation):
+                yield piece
+            return
+        history = self.recent(conversation)
+        message, passed, self.passed = CALLED.sub("", history[-1]["content"]), self.passed, False
+        if passed and (answer := self.appolo.settle(message)):
+            self.source, self.passed = "routine", True
+            if answer.changed:
+                await self.show_memories()
+            yield in_kronos_words(answer.text)
+            return
+        said = next((m["content"] for m in reversed(history[:-1]) if m["role"] == "user"), "")
+        if text := passed_on(message, said):
+            yield await self.give_appolo(text)
+            return
+        async for piece in self.think(conversation):
+            yield piece
+
     async def change_calendar(self, what: dict):
         now, action = datetime.now(), what.get("action")
         try:
@@ -180,12 +217,28 @@ class Chat:
     async def think(self, conversation: int):
         """Yields the answer to the newest message: from the routine skill if it can, else from a model."""
         history, now = self.recent(conversation), datetime.now()
+        if self.appolo:  # the skill may ask a cloud model on the phone
+            history = without_memories(history)
         previous = history[-2]["content"] if len(history) > 1 else ""
         self.source = "routine"
         if answer := await self.skill.answer(history[-1]["content"], previous, now, history[:-1]):
             if answer.changed:
                 await self.show_routine()
+            elif self.appolo and answer.text.startswith(("I don't see ", "I don't have your routine")) and (found := await self.appolo.recall(CALLED.sub("", history[-1]["content"]))):
+                self.passed = True  # it isn't in the routine, but the user told APPOLO
+                yield in_kronos_words(found)
+                return
             yield answer.text
+            return
+        if self.skill.pass_on and self.appolo:
+            text = await self.give_appolo(self.skill.pass_on)
+            if not self.skill.pass_on.startswith("remember") and (old := self.skill.data.facts()):
+                text += " From before, I know this: " + ". ".join(f["text"].rstrip(".") for f in old) + "."
+            yield text
+            return
+        if self.appolo and (found := await self.appolo.recall(CALLED.sub("", history[-1]["content"]))):
+            self.passed = True
+            yield in_kronos_words(found)
             return
         if self.skill.noticed:
             await self.show_routine()
@@ -195,7 +248,7 @@ class Chat:
             try:
                 shared = self.skill.background() if self.cloud.shares else ""
                 day = about_day if self.cloud.shares else ""
-                async for piece in plainly(self.cloud.reply(build(self.cloud.may_see(history), now, f"{self.able}\n\n{shared}".strip(), day))):
+                async for piece in plainly(self.cloud.reply(build(self.cloud.may_see(without_memories(history)), now, f"{self.able}\n\n{shared}".strip(), day))):
                     yield piece
                 return
             except CloudError:
@@ -262,7 +315,7 @@ class Chat:
                 if self.voice:
                     speaker = asyncio.create_task(self.speak(sentences, self.who))
                 async with self.turn:  # the model answers one page at a time
-                    async for piece in self.remember() if self.who == "appolo" else self.think(conversation):
+                    async for piece in self.remember() if self.who == "appolo" else self.as_kronos(conversation):
                         text += piece
                         await self.send(type="token", text=piece)
                         for sentence in cutter.add(piece):

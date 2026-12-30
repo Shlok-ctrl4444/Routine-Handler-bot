@@ -3,9 +3,11 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 
+from backend.appolo.handover import recallable
 from backend.appolo.readers import LOCAL, Readers, grammar
 from backend.appolo.service import Answer, Appolo
 from backend.appolo.store import Memories
@@ -104,6 +106,17 @@ class Companion:
         if not await self.open():
             return Answer(self.problem)
         return await self.mind.answer(message, datetime.now().astimezone(), step)
+
+    # ---- For Kronos
+    def settle(self, message: str) -> Answer | None:
+        """The answer to what APPOLO just asked in Kronos's conversation, such as "yes" or "keep both", or None when the message is about something else."""
+        return self.mind.settle(message, datetime.now().astimezone()) if self.mind else None
+
+    async def recall(self, message: str) -> str | None:
+        """What the memories say to a question Kronos can't answer, or None. Only a question about the user opens the database for it."""
+        if not recallable(message) or not self.mind and not (re.search(r"\b(?:i|my|me|mine)\b", message, re.I) and await self.open()):
+            return None
+        return self.mind.recall(message, datetime.now().astimezone())
 
     # ---- The conversation
     def say(self, role: str, content: str, read_by: str | None = None, stopped: bool = False) -> dict:

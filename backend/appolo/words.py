@@ -37,6 +37,8 @@ def stem(word: str) -> str:
     for end, short in (("ies", "y"), ("sses", "ss"), ("shes", "sh"), ("ches", "ch"), ("xes", "x")):
         if w.endswith(end) and len(w) > len(end) + 1:
             return w[:-len(end)] + short
+    if w.endswith("ings") and len(w) > 6:  # mornings, like morning
+        w = w[:-1]
     if w.endswith("ing") and len(w) > 5:
         w = w[:-3]
     elif w.endswith("ed") and len(w) > 4:

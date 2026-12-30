@@ -91,9 +91,10 @@ export function RoutinePage({ routine, change, onLock }: Props) {
 
       <Table routine={routine} change={change} />
 
-      <section>
+      {(routine.keeps || facts.length > 0) && <section>
         <h2>What I know about you</h2>
-        <ul>
+        {!routine.keeps && <p className="hint">I noted these earlier and still use them. Appolo keeps new memories now: tell either of us "Remember that...".</p>}
+        {routine.keeps && <ul>
           <li>
             <label>
               <input
@@ -104,7 +105,7 @@ export function RoutinePage({ routine, change, onLock }: Props) {
               Remember things I mention in chat, such as an exam or a hobby
             </label>
           </li>
-        </ul>
+        </ul>}
         {!facts.length && <p className="hint">Nothing yet. You can also say "Remember that..." in the chat.</p>}
         <ul>
           {facts.map((f) => (
@@ -115,7 +116,7 @@ export function RoutinePage({ routine, change, onLock }: Props) {
             </li>
           ))}
         </ul>
-      </section>
+      </section>}
     </div>
   );
 }

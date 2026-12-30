@@ -681,3 +681,14 @@ def test_everyday_ways_to_say_it(said, wanted):
     reading = rules.read(said)
     assert reading["operation_intent"] == wanted and reading["confidence"] >= rules.SURE
     assert not reading["memories"] or reading["memories"][0]["normalised_content"] == "Call the bank"
+
+
+def test_a_plural_is_the_same_word():
+    from backend.appolo.verify import faithful
+    said = "Honestly mornings are when my brain works best, evenings not so much"
+    faithful(from_lines("keep preference | I | work best | in the morning, not in the evening | none | none", said), said)
+
+
+def test_a_liking_nobody_said_is_not_kept():
+    with pytest.raises(Refused):
+        from_lines("keep fact | I | like | hot weather | none | none", "Wow it's hot outside")

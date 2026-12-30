@@ -57,6 +57,8 @@ export type RoutineState = {
   cloud: CloudState;
   /** Whether it remembers things the user mentions in passing. */
   notices: boolean;
+  /** False when APPOLO keeps the memories. Then only what was saved before is here. */
+  keeps: boolean;
   calendar: CalendarState;
   items: Item[];
   /** A changed table waiting for the user's yes. */

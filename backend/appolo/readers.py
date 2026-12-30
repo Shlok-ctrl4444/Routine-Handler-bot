@@ -66,6 +66,7 @@ The trouble with my old phone is it shuts down at 30 percent => keep device | ol
 Finishing the report by Monday is a must or my boss will explode => keep task | I | finish | the report | none | by Monday
 Getting into quant finance is the dream, so I'm picking up CUDA => keep goal | I | want to learn | CUDA | get into quant finance | none
 My cousin Dev just started at Tata Motors in Chennai => keep fact | my cousin Dev | works | at Tata Motors in Chennai | none | none
+Uncle Raj can't eat gluten, so no cake for him => keep fact | Uncle Raj | can't eat | gluten | none | none
 Ran into Meera on Sunday, she liked my poster => keep event | I | met | Meera, who liked my poster | none | on Sunday
 Seems Farhan isn't joining the trip => keep fact | Farhan | isn't joining | the trip | none | none
 That flat in Mysore, in the end I didn't rent it => keep event | I | did not rent | the flat in Mysore | none | none
@@ -77,6 +78,7 @@ Lose the stuff about pancakes => forget pancakes
 You can throw out what I said about chess => forget chess
 The report is off my plate => done report
 It's freezing today => chat
+I'm starving right now => chat
 How's it going? => chat
 """
 LOCAL_GRAMMAR = r'''
@@ -86,14 +88,24 @@ category ::= "fact" | "device" | "preference" | "opinion" | "knowledge" | "inten
 t ::= [^|\n]{1,90}
 '''
 # What starts something of its own. "She" and "it" go on about the same thing.
-ANOTHER = re.compile(r"(?:[,;]?\s+(?:and|but|also)|[.;!?])\s+(?:also\s+|that\s+)?(?=(?i:i|i'm|i've|i'll|my|remember)\b|[A-Z]\w+(?:'s \w+)? (?:is|are|has|was|likes|hates|wants|lives|works)\b)")
+ANOTHER = re.compile(r"(?:[,;]?\s+(?:and|but|also)|[.;!?]|,(?= (?:bought|got|paid|need to|have to)\b))\s+(?:also\s+|that\s+)?(?=(?i:bought|got|paid|need to|have to|i|i'm|i've|i'll|my|remember)\b|[A-Z]\w+(?:'s \w+)? (?:is|are|has|was|likes|hates|wants|lives|works)\b)")
 LIKING = re.compile(r"\b(?:like[sd]?|love[sd]?|enjoy\w*|adore\w*|prefer\w*|hate[sd]?|dislike\w*|detest\w*|despise\w*|favou?rite|fan|fond|into|off|stand|rather|best|worst|least|most|better|get along|obsessed|crazy|"
                     r"allergic|sick of|tired of|bored|thing for|weakness|can'?t (?:do|eat|have)|don'?t (?:do|eat)|never|not my|avoid|perfect|nothing beats|over)\b", re.I)
 
 
+ASKS = re.compile(r"\?|^\W*(?:\w+\W+){0,3}?(?:what|which|who|whose|when|where|why|how|do|does|did|is|are|am|was|were|have|has|can|could|tell me|show|list|find|remind me|any)\b|\b(?:wonder\w*|any idea|do you (?:know|remember))\b", re.I)
+FORGETS = re.compile(r"\b(?:forget|delete|remove|erase|clear|drop|bin|scrap|ditch|toss|trash|throw|lose|wipe|cancel\w*|called off|get rid|don'?t (?:need|have) to|no need|never ?mind|take (?:out|off|back)|stop (?:remembering|keeping))\b", re.I)
+
+
 def grammar(message: str) -> str:
     """Without a limit the local model fills every line it may write, with things nobody said."""
-    return LOCAL_GRAMMAR.replace("MORE", str(min(2, len(ANOTHER.findall(message.strip())))))
+    text = LOCAL_GRAMMAR.replace("MORE", str(min(2, len(ANOTHER.findall(message.strip())))))
+    # It can only ask or forget when the message does, so a statement never removes anything.
+    if not ASKS.search(message):
+        text = text.replace('"ask " (category | "any") " | " t " | " t | ', "")
+    if not FORGETS.search(message):
+        text = text.replace('"forget " t | ', "")
+    return text
 
 
 class Readers:
@@ -174,6 +186,8 @@ def from_lines(text: str, message: str) -> dict:
         parts = [p.strip() for p in rest.split("|")]
         if word in ("keep", "change") and len(parts) == 6:
             category, who, verb, what, reason, time = parts
+            if re.match(r"(?:really )?(?:likes?|loves?|enjoys?|prefers?|hates?|dislikes?|(?:do not|don't|doesn't) (?:like|enjoy))\b", verb, re.I) and not LIKING.search(message):
+                continue  # nobody said so
             if category == "preference" and not LIKING.search(message):
                 category = "fact"
             reason, time = (None if v.lower() == "none" else v for v in (reason, time))

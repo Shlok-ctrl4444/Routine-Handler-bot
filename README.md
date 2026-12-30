@@ -53,7 +53,7 @@ Describe a usual day with times to set up your routine, then check the table and
 - Follow-ups: "Add it on Tuesday too", "Push it back an hour", "Same time as gym", "Skip it on Fridays", "Remove the other one"
 - "Remind me to take my vitamins every day at 9 pm", "Remind me about gym"
 
-Anything else is ordinary conversation. While you chat, the assistant notes things worth knowing later, such as an exam or a hobby. They are listed under "What I know about you" on the My routine page, where you can delete them or turn this off.
+Anything else is ordinary conversation. What you tell him to remember goes to APPOLO, and Kronos keeps no notes about you himself. What he noted in earlier versions stays under "What I know about you" on the My routine page, where you can delete it.
 
 **Cloud chat (optional, off by default):** a much larger model at [Groq](https://console.groq.com/docs/models) can answer ordinary conversation. Paste a free Groq key on the My routine page, then turn the switch on. Groq requires users to be 18 or older.
 
@@ -88,6 +88,8 @@ A memory is made in two steps:
 
 1. **Reading.** Fixed rules take simple sentences. Others go to the local 4B model, or to Groq if you allow it. The reader only fills in a form: what it is about, what kind of memory it is, the date as it was said, and how sure it is.
 2. **Checking.** Python in [backend/appolo/](backend/appolo/) compares the form with your sentence. A form that lost a "not", a number, a date or a name is refused. Python also works out the dates, finds duplicates and conflicts, and is the only part that writes to the database. When something is unclear he asks you.
+
+**Through Kronos.** Say or type "save in Appolo that my locker number is 214", "remember that ...", or "save that in Appolo" about what you just said, and Kronos passes it on. "Ask Appolo where I parked" works too, and Kronos looks in APPOLO's memories when a question seems to be about one. Routine, tasks and reminders stay with Kronos, so "remind me to ..." is still a task. These exchanges are left out of what Kronos sends to his cloud chat.
 
 He keeps things you ask him to remember. Something you only mention is offered, not saved. When he finds nothing, he says so.
 

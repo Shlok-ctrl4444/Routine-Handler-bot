@@ -66,6 +66,8 @@ class RoutineSkill:
         self.last_task: int | None = None  # saved most recently, so "no, at 6" can correct it
         self.topic: tuple[str, datetime] | None = None  # the item talked about last, for "push it back an hour"
         self.noticed = False  # whether the last message held something worth remembering
+        self.keeps = True  # False when APPOLO keeps the memories. What was saved before stays, and is still used.
+        self.pass_on = ""  # what the last message has for APPOLO
         self.start_conversation()
         self.last_deleted = ""  # so "the other one too" is understood
 
@@ -76,7 +78,7 @@ class RoutineSkill:
 
     # What the page and the chat model need to know
     def state(self, now: datetime) -> dict:
-        return {"notices": self.notices, "items": self.data.items(), "draft": self.draft, "facts": self.data.facts(), "tasks": self.data.tasks(), "settings": self.data.settings(),
+        return {"notices": self.notices, "keeps": self.keeps, "items": self.data.items(), "draft": self.draft, "facts": self.data.facts(), "tasks": self.data.tasks(), "settings": self.data.settings(),
                 "today": now.date().isoformat(), "done": [i["id"] for i in self.data.on(now.date()) if i["done"]]}
 
     def background(self) -> str:
@@ -106,7 +108,7 @@ class RoutineSkill:
     async def answer(self, message: str, previous: str, now: datetime, history: list[dict] | None = None) -> Answer | None:
         """None means the message is ordinary conversation. history holds the messages before this one."""
         self.history = history if history is not None else [{"role": "assistant", "content": previous}] if previous else []
-        self.noticed = False
+        self.noticed, self.pass_on = False, ""
         try:
             return await self._answer(CALLED.sub("", message), previous, now)
         except ValueError:
@@ -543,7 +545,7 @@ class RoutineSkill:
         """Quietly keeps something the user mentioned, then lets the conversation go on."""
         words = name_words(message)
         fact, own = parts[0].strip(" ."), name_words(parts[0]) - NOTE_WORDS
-        if self.notices and "?" not in message and own and len(own & words) >= 0.6 * len(own):
+        if self.keeps and self.notices and "?" not in message and own and len(own & words) >= 0.6 * len(own):
             day = find_day(message, now)[0]
             if day:  # "on Friday" means nothing next week
                 fact += f" ({day:%A} {day.day} {day:%B %Y})"
@@ -552,6 +554,9 @@ class RoutineSkill:
         return None
 
     def _do_facts(self, parts, message, now):
+        if not self.keeps:
+            self.pass_on = "What do you know about me?"
+            return None
         facts = self.data.facts()
         return Answer("Here is what I know about you: " + ". ".join(f["text"].rstrip(".") for f in facts) + "." if facts
                       else "You haven't asked me to remember anything yet.")
@@ -650,6 +655,11 @@ class RoutineSkill:
     def _do_remember(self, parts, message, now):
         if not name_words(parts[0]) <= name_words(message):  # keep the user's own words
             parts = [message]
+        if not self.keeps:
+            if QUESTION_OR_ORDER.match(parts[0]):  # "remember when we met"
+                return None
+            self.pass_on = f"remember that {parts[0]}"
+            return None
         self.data.add_fact(parts[0])
         return Answer(f"I'll remember that: {parts[0].rstrip('.')}.", True)
 

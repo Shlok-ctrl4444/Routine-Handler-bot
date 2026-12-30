@@ -75,6 +75,25 @@ class Appolo:
         self.before = [*self.before[-4:], f"User: {message}", f"APPOLO: {result.text}"]
         return result
 
+    def settle(self, message: str, now: datetime) -> Answer | None:
+        """For Kronos: only the answer to a question APPOLO asked, or "undo that"."""
+        return self._reply(message, now) or self._undo(message, now)
+
+    def recall(self, message: str, now: datetime) -> str | None:
+        """For Kronos: an answer only when a memory holds every word of the question. It never says that nothing was found."""
+        reading = rules.read(message)
+        query = reading["query"]
+        if reading["operation_intent"] != "ask" or not query["words"] or query["words"] == ["*"]:
+            return None
+        found = [m for m in find.ask(self.store, query, now, message) if m["status"] in ("active", "done")]
+        wanted = {stem(w) for w in query["words"]}
+        found = [m for m in found if wanted <= {stem(w) for w in split(f"{m['content']} {' '.join(e['name'] for e in m['entities'])}")}]
+        if not found:
+            return None
+        self.last = [m["id"] for m in found][:5]
+        self.store.touch(self.last, now)
+        return say.several(found, now)
+
     async def _carry_out(self, reading: dict, who: str, message: str, now: datetime) -> Answer:
         operation = reading["operation_intent"]
         try:
