@@ -68,7 +68,7 @@ def topics(text: str) -> list[str]:
 NEGATIVE = re.compile(r"\b(?:not|never|no longer|cannot|neither|nor|none|nothing|can'?t|won'?t|\w+n['’]t|dont|doesnt|didnt|isnt|wont|no (?!problem|worries|doubt)\w+)\b", re.I)
 # Words that carry a "not" inside them.
 AGAINST = re.compile(r"\b(?:dislikes?|hates?|hated|detests?|despises?|avoids?|stop(?:ped|s)?|quits?|refuses?|without|except)\b", re.I)
-UNSURE = re.compile(r"\b(?:i think|i guess|i believe|i suppose|maybe|perhaps|probably|possibly|might|may be|not sure|not certain|unsure|if i remember (?:correctly|right)|i'm guessing|"
+UNSURE = re.compile(r"\b(?:i think|pretty sure|fairly sure|almost sure|i guess|i believe|i suppose|maybe|perhaps|probably|possibly|might|may be|not sure|not certain|unsure|if i remember (?:correctly|right)|i'm guessing|"
                     r"apparently|seems?|as far as i know)\b", re.I)
 
 

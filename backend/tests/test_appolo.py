@@ -641,3 +641,43 @@ def test_moving_from_the_file_to_postgres(server, tmp_path):
 def test_words_for_the_voice():
     from backend.appolo.say import spoken
     assert spoken("I'm APPOLO. Your laptop has 16GB RAM.") == "I'm Apollo. Your laptop has 16 gigabytes RAM."
+
+
+# ---------------------------------------------------------------- what the 4B model got wrong on the laptop
+
+@pytest.mark.parametrize("said, lines, wanted", [
+    ("My sister Kavya finally got that job at Infosys", "keep fact | my sister Kavya | got | a job at Infosys | none | none\nkeep preference | Kavya | likes | Infosys | none | none", ["fact"]),
+    ("I met Priya yesterday", "keep event | I | met | Priya | none | yesterday\nkeep event | I | met | Priya | none | yesterday", ["event"])])
+def test_the_same_twice_is_one_memory_and_a_liking_has_to_be_said(said, lines, wanted):
+    reading = from_lines(lines, said)
+    assert [m["category"] for m in reading["memories"]] == wanted
+    assert "Mets" not in reading["memories"][0]["normalised_content"]
+
+
+@pytest.mark.parametrize("said, more", [("My sister Kavya finally got that job at Infosys in Pune", 0), ("Met Professor Iyer yesterday, she's fine with it", 0),
+                                        ("I like tea and I hate coffee", 1), ("I moved to Pune. My flat is on MG Road. I pay 18000", 2)])
+def test_the_local_model_gets_as_many_lines_as_there_are_statements(said, more):
+    from backend.appolo.readers import grammar
+    assert f'{{0,{more}}}' in grammar(said)
+
+
+@pytest.mark.parametrize("said", ["remember that the thing with my old laptop is the battery dies after 40 minutes", "remember that my sister Kavya finally got that job at Infosys in Pune"])
+def test_a_long_sentence_is_not_kept_word_for_word_while_a_model_can_read_it(said):
+    assert rules.read(said)["confidence"] < rules.SURE
+
+
+def test_no_longer_so_may_lose_the_old_value():
+    from backend.appolo.verify import faithful
+    said = "The gym isn't at 6 any more, they moved my slot to 7"
+    faithful(from_lines("change event | the gym | is at | 7 | none | none", said), said)
+    with pytest.raises(Refused):
+        faithful(from_lines("keep event | the gym | is at | 7 | none | none", said), said)
+    with pytest.raises(Refused):
+        faithful(from_lines("change fact | Karthik | moves to | Bangalore | none | none", "Karthik isn't moving to Bangalore"), "Karthik isn't moving to Bangalore")
+
+
+@pytest.mark.parametrize("said, wanted", [("You can bin whatever I told you about the gym", "forget"), ("Scrap what I said about chess", "forget"), ("Gotta call the bank before Friday or dad will kill me", "create")])
+def test_everyday_ways_to_say_it(said, wanted):
+    reading = rules.read(said)
+    assert reading["operation_intent"] == wanted and reading["confidence"] >= rules.SURE
+    assert not reading["memories"] or reading["memories"][0]["normalised_content"] == "Call the bank"

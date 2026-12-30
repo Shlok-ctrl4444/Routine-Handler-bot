@@ -16,6 +16,10 @@ def _numbers(text: str) -> set[str]:
     return {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d.,]*", text)}
 
 
+# "The gym isn't at 6 any more, it's at 7": what no longer holds needn't be in the new memory.
+OLD = re.compile(r"[^,.;]*\b(?:not|no longer|isn['’]?t|aren['’]?t|wasn['’]?t|don['’]?t|doesn['’]?t)\b[^,.;]*\b(?:any ?more|now)\b\s*[,.;]+\s*(?=\w+ \w+)|[^,.;]*\b(?:no longer|not)\b[^,.;]*[,;]\s*(?=(?:but|it's|they)\b)", re.I)
+
+
 def faithful(reading: dict, said: str):
     """Raises Refused when something the user said was lost or something new was added."""
     memories = reading["memories"]
@@ -25,12 +29,14 @@ def faithful(reading: dict, said: str):
         return
     kept = " ".join(f"{m['normalised_content']} {m['predicate']} {m['object']} {m['reason'] or ''} {m['temporal_context'] or ''}" for m in memories)
     if reading["operation_intent"] in ("create", "update"):
+        said_all, said = said, OLD.sub("", said, count=1) if reading["operation_intent"] == "update" else said
         # "don't forget to" is a way to ask, not a "not".
         plain = re.sub(r"\b(?:don['’]?t|do not|never) (?:let me )?forget\b|\bnot sure\b|\bwhy don['’]?t you\b|\bnot only\b", " ", said, flags=re.I)
         if NEGATIVE.search(plain) and not any(m["negated"] or NEGATIVE.search(m["normalised_content"]) for m in memories):
             raise Refused("a negation was lost")
         if lost := _numbers(said) - _numbers(kept):
             raise Refused(f"numbers were lost: {len(lost)}")
+        said = said_all
     if any(m["negated"] for m in memories) and not (NEGATIVE.search(said) or AGAINST.search(said) or re.search(r"\b(?:least|avoid|allergic|stop\w*|bad|worst|can'?t|over ?rated|hard|away from|off|against|sick of|tired of|rather than|cancel\w*)\b", said, re.I)):
         raise Refused("a negation was added")
     spoken = _numbers(said) | {SPOKEN[w] for w in said.lower().split() if w in SPOKEN}

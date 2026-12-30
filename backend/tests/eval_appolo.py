@@ -2,18 +2,17 @@
 
     .venv\\Scripts\\python -m backend.tests.eval_appolo [http://address-of-a-running-model-server]
 
-A reading is right, refused (the checks caught it, and APPOLO falls back on the rules or asks) or WRONG (it would have been believed).
+A reading is right, unsure (APPOLO asks instead of saving) or WRONG (it would have been believed). It goes through the rules, the model and the checks, as in the app.
 """
 import asyncio
 import re
 import sys
 import time
+from datetime import datetime
 
 from backend.appolo.readers import Readers
-from backend.appolo.rules import SURE, read
-from backend.appolo.schema import Refused
 from backend.appolo.verify import settle
-from backend.brain.model import LocalModel, ModelError
+from backend.brain.model import LocalModel
 
 # The message, what it asks for, the categories that fit, words that must be kept, and whether it says "not".
 SAMPLES = [
@@ -44,31 +43,65 @@ SAMPLES = [
 ]
 
 
+# Written after the instructions were changed, and not used to change them.
+FRESH = [
+    ("My brother Nikhil has moved into a flat near Hebbal lake", "create", "fact event", "Nikhil.*Hebbal", False),
+    ("Can't deal with loud restaurants, never could", "create", "preference fact", "loud restaurants", True),
+    ("The projector in lab 3 only works if you plug in HDMI first", "create", "knowledge fact workflow device", "3.*HDMI", None),
+    ("Before I forget, the plumber said he'd come round on Saturday at 11", "create", "event fact task", "plumber", False),
+    ("Ended up scoring 82 in the networks midterm", "create", "event fact", "82", False),
+    ("Swathi's birthday is the 9th of March, she's turning 21", "create", "fact event", "Swathi", False),
+    ("I should really start reading before bed instead of scrolling", "create", "intention goal task habit", "reading", None),
+    ("Rent's due on the 5th and it comes out of my HDFC account", "create", "fact task event habit", "HDFC|rent", False),
+    ("We're not doing the Hampi trip in January any more, it's February now", "update create", "event fact intention", "Feb", None),
+    ("My monitor's a 27 inch Dell, bought it used for 9000", "create", "device fact event", "27.*Dell", False),
+    ("Doctor told me to cut down on salt", "create", "task fact event goal intention", "salt", None),
+    ("I reckon Vim is overrated", "create", "opinion", "Vim", None),
+    ("Pretty much every Sunday I call my grandmother", "create", "habit", "grandmother", False),
+    ("Aditi lent me her calculator, need to give it back by Tuesday", "create", "task event fact", "calculator", False),
+    ("Not a fan of group projects if I'm honest", "create", "preference opinion", "group projects", True),
+    ("Remind me, who was it that had my charger?", "ask", "", "charger", None),
+    ("Was it the 82 or the 85 I got in networks?", "ask", "", "networks|82|85", None),
+    ("Scrap what I said about reading before bed", "forget", "", "reading|bed", None),
+    ("Gave Aditi her calculator back", "complete update create", "event fact", "calculator", False),
+    ("Ugh, I'm so sleepy right now", "chat create", "", "", None),
+]
+
+
 async def main():
     sys.stdout.reconfigure(encoding="utf-8")
     model = LocalModel(port=8791, url=next((a for a in sys.argv[1:] if a.startswith("http")), None))
     await model.start()
-    readers, count, times = Readers(model=model), {"right": 0, "refused": 0, "WRONG": 0}, []
+    readers, seen = Readers(model=model), []
+    ask_local = readers._ask_local
+
+    async def watched(message, before):
+        seen.append(await ask_local(message, before))
+        return seen[-1]
+    readers._ask_local = watched
     try:
-        for said, operations, categories, words, negated in SAMPLES:
-            began, got = time.perf_counter(), ""
-            try:
-                raw = await readers._ask_local(said, [])
-                got = shown(raw)
-                reading = readers._trusted(raw, said)
-                memories = [settle(m, said, len(reading["memories"]) == 1) for m in reading["memories"]]
+        for title, samples in (("Known sentences", SAMPLES), ("New sentences", FRESH)):
+            print(f"\n{title}")
+            count, times = {"right": 0, "unsure": 0, "WRONG": 0}, []
+            for said, operations, categories, words, negated in samples:
+                seen.clear()
+                began = time.perf_counter()
+                reading, who = await readers.read(said, datetime(2026, 12, 30, 17), [], [], False)
+                took = time.perf_counter() - began
+                if seen:
+                    times.append(took)
+                memories = [settle(m, said, len(reading["memories"]) == 1, who == "rules") for m in reading["memories"]]
                 text = " ; ".join(f"{m['normalised_content']} {m['reason'] or ''} {m['temporal_context'] or ''}" for m in memories) or " ".join(reading["query"]["words"])
                 ok = reading["operation_intent"] in operations.split() and (not words or bool(re.search(words, text, re.I | re.S)))
                 if memories and categories:
                     ok = ok and all(m["category"] in categories.split() for m in memories)
                     ok = ok and (negated is None or any(m["negated"] for m in memories) == negated)
-                verdict = "right" if ok else "WRONG"
-            except (Refused, ModelError) as error:
-                verdict, got = "refused", f"{error} {got}"
-            times.append(time.perf_counter() - began)
-            count[verdict] += 1
-            print(f"{verdict:8}{times[-1]:5.1f}s {'(rules are sure) ' if read(said, False)['confidence'] >= SURE else ''}{said}" + ("" if verdict == "right" else f"\n         got: {got}"), flush=True)
-        print(f"\n{count}. First reading {times[0]:.1f}s, after that middle {sorted(times[1:])[len(times) // 2]:.1f}s, slowest {max(times[1:]):.1f}s.")
+                verdict = "unsure" if reading["confidence"] < 0.6 else "right" if ok else "WRONG"
+                count[verdict] += 1
+                refused = f"\n         refused: {shown(seen[-1])}" if seen and who == "rules" else ""
+                print(f"{verdict:7}{who:6}{took:5.1f}s {said}\n         {shown(reading)}{refused}", flush=True)
+            times.sort()
+            print(f"{count}." + (f" The model read {len(times)}: middle {times[len(times) // 2]:.1f}s, slowest {times[-1]:.1f}s." if times else ""))
     finally:
         await model.close()
 

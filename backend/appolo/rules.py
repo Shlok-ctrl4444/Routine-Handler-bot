@@ -10,19 +10,19 @@ from backend.appolo.words import DEVICES, NEGATIVE, STOP, TOPICS, UNSURE, split,
 
 SURE, FAIR, GUESS = 0.95, 0.7, 0.3
 
-ASIDE = re.compile(r"^(?:(?:yo|hi|hello|um+|uh+|er+|hmm+|well|so|okay|ok|please|hey|listen|look|basically|actually|also|and|oh|now|just|like|you know|by the way|btw|can you|could you|would you|will you|"
+ASIDE = re.compile(r"^(?:(?:you know what|guess what|(?:it )?turns out(?: that)?|looks like|honestly|fyi|for the record|so yeah|yo|hi|hello|um+|uh+|er+|hmm+|well|so|okay|ok|please|hey|listen|look|basically|actually|also|and|oh|now|just|like|you know|by the way|btw|can you|could you|would you|will you|"
                    r"i want you to|i need you to|i'd like you to|for me|kindly|quickly)\b[\s,.]*)+", re.I)
 FILLER = re.compile(r"(?:(?<=^)|(?<=[\s,]))(?:um+|uh+|you know|i mean|basically|literally|kind of|sort of|kinda|sorta|honestly|to be honest|tbh)\b,?\s*", re.I)
 KEEP = re.compile(r"(?:please )?(?:(?:remember|store|save|note|keep|record|memori[sz]e|add|put|write|log|make a note|take a note|make a memory|don'?t forget|do not forget|never forget|don'?t let me forget)\b"
                   r"(?: (?:this|that|it|down|a note|a memory|the fact|(?:in|into|to|as) (?:your |my |the |a )?(?:memory|memories|mind|notes?|brain)))*"
                   r"(?: (?:in|into|to) (?:your |my |the )?(?:memory|memories|mind|notes?))?)[\s,:;-]*(?:that\b|this\b|:)?[\s,:;-]*", re.I)
 KEEP_AFTER = re.compile(r"[\s,.;]+(?:please )?(?:(?:remember|store|save|note|keep) (?:this|that|it)(?: (?:in|into|to) (?:your |my |the )?(?:memory|memories|mind|notes?)| down)?|don'?t forget(?: (?:this|that|it))?)[\s.!]*$", re.I)
-FORGET = re.compile(r"(?:forget|delete|remove|erase|clear|drop|get rid of|wipe|don'?t remember|stop remembering|cancel)\b\s*", re.I)
+FORGET = re.compile(r"(?:you don'?t (?:need|have) to (?:remember|keep)|you can (?=forget|delete|bin|scrap|ditch|drop|erase|remove|clear))?\s*(?:forget|delete|bin|scrap|ditch|toss|throw (?:away|out)|remove|erase|clear|drop|get rid of|wipe|don'?t remember|stop remembering|cancel)\b\s*", re.I)
 ALL = re.compile(r"(?:everything|all(?: of)?(?: (?:my|the|your))? memor(?:y|ies)|all of (?:it|them)|your memory)\b", re.I)
 DONE = re.compile(r"(?:i(?:'ve| have)? (?:just |already |finally )?(?:finished|completed|done|did)\b(?: with)?|mark (?=.+ as (?:done|finished|complete))|(?:just )?(?:finished|completed|done with)\b)\s*(.+)", re.I)
 CHAT = re.compile(r"(?:hi|hello|hey|yo|thanks?|thank you.*|thx|good (?:morning|night|evening|afternoon)|bye|goodbye|see you.*|cool|nice|great|wow|lol|awesome|perfect|how are you.*|who are you.*|"
                   r"what(?:'s| is) your name.*|what can you do.*|what do you do.*|are you there.*|can you hear me.*|help)[\s.!?]*", re.I)
-QUESTION = re.compile(r"(?:what|whats|which|who|whos|when|whens|where|wheres|why|how|do|does|did|am|is|are|was|were|have|has|had|can|could|should|would|will|"
+QUESTION = re.compile(r"(?:what|whats|which|who|whos|when|whens|where|wheres|why|how|do|does|did|am|is|are|was|were|have|has|had|can(?!')|could|should|would|will|"
                       r"tell me|show|list|read|find|search|look up|remind me (?:what|when|who|where|which|how|about)|do you (?:know|remember)|give me|any)\b", re.I)
 CONFLICT = re.compile(r"\b(?:conflict\w*|contradict\w*|inconsisten\w*|clash\w*)\b", re.I)
 CHANGE = re.compile(r"(?:update|change|correct|edit|fix|replace|move|reschedule|push|postpone|shift)\b\s*", re.I)
@@ -45,6 +45,9 @@ KNOWN_VERBS = set("live work study speak have own use wear drive need play know 
 OFTEN = r"(?:usually|always|often|normally|generally|typically|regularly|mostly|sometimes|rarely|never|hardly ever)"
 JUDGED = re.compile(r"\b(?:great|good|bad|best|worst|better|worse|awful|amazing|terrible|horrible|overrated|underrated|boring|interesting|beautiful|ugly|stupid|useless|useful|nice|cool|fun|annoying|"
                     r"wonderful|fantastic|excellent|delicious|tasty|disgusting|important|unfair|brilliant|awesome|lovely|pointless|difficult|hard|easy|too \w+|more \w+ than|\w+er than)\b", re.I)
+LEAD = re.compile(r"^(?:(?:you know what|guess what|(?:it )?turns out|looks like|fyi|for the record|(?:i(?:'ve| have) )?been thinking(?= (?:that )?i\b)|the (?:thing|problem|issue|trouble) is)\b[\s,:]*(?:that )?)+", re.I)
+CLAUSE = re.compile(r",\s*(?:so |and |but )?(?:i|i'm|i've|he|she|they|it|we|you|the|my|number|which|evenings?|mornings?)(?:'\w+)?\s|\bso (?:no|i|he|she|they|we|it|that)\b|\bor (?:he|she|they|i|sir)\b", re.I)
+WHOLE = 9  # a longer sentence that would be kept word for word goes to a model, if there is one
 THING = re.compile(rf"\b(?:{DEVICES})\b", re.I)
 AMOUNT = r"\d[\d.,]*\s?(?:[KMGT]B|[GM]Hz|mAh|W|MP|inch(?:es)?|cores?|cc|km|kg|%|hz)"
 PART = r"RAM|memory|storage|SSD|hard ?(?:drive|disk)|disk(?: space)?|processor|CPU|GPU|graphics(?: card)?|screen|display|battery|camera|mileage|engine"
@@ -80,7 +83,7 @@ def read(message: str, talked_about: bool = False) -> dict:
     if m := KEEP_AFTER.search(s):
         return _create(s[:m.start()], explicit=True)
     if m := FORGET.match(s):
-        rest = re.sub(r"^(?:about |that |the (?:memory|fact|note)(?: (?:that|about|of|to))? |what i (?:said|told you) about |my memory (?:of|about) |to )+", "", s[m.end():], flags=re.I).strip(" .!?")
+        rest = re.sub(r"^(?:about |that |the (?:memory|fact|note)(?: (?:that|about|of|to))? |what(?:ever)? i(?:'ve)? (?:said|told you|mentioned|saved)(?: to you)? about |my memory (?:of|about) |to )+", "", s[m.end():], flags=re.I).strip(" .!?")
         rest = re.sub(r"^(?:everything|anything|all memories|all of it) (?:about|on|related to|to do with|regarding) (?!me\b)", "", rest, flags=re.I)
         if ALL.match(rest):
             return understanding("forget", SURE, words=["*"])
@@ -175,7 +178,9 @@ def _change(rest: str, talked_about: bool) -> dict | None:
 
 def _create(text: str, explicit: bool) -> dict:
     text = FILLER.sub("", text).strip(" .!,;")
-    text = re.sub(r"^(?:that|the fact that)\s+", "", text, flags=re.I)
+    text = re.sub(r",? (?:but )?(?:i'?d|i would|i'll|i) (?:have to|need to|should|must) (?:double[- ]?)?check(?: (?:it|that|again))?$", "", text, flags=re.I)
+    text = re.sub(r",? or (?:else\b.*|(?:my )?\w+(?:'ll| will| is going to) (?:kill|be|get|go|have|fail|shout|yell|scold|explode|lose|miss)\b.*)$", "", text, flags=re.I)  # "or sir will kill me"
+    text = LEAD.sub("", re.sub(r"^(?:that|the fact that)\s+", "", text, flags=re.I))
     if listed := _listed(text):
         return understanding("create", SURE, listed)
     whole = _statement(text, explicit)
@@ -192,7 +197,17 @@ def _create(text: str, explicit: bool) -> dict:
         sure = min(sure, FAIR)
     if len(re.findall(r"\b(?:but|although|unless|except|if|which|whereas|while|though)\b", text, re.I)):
         sure = min(sure, FAIR - 0.1)
+    if _copied(found, text):
+        sure = min(sure, FAIR)
     return understanding("update" if NOW.search(text) and (found["negated"] or found["category"] not in ("task", "event", "intention")) else "create", sure, [found])
+
+
+def _copied(found: dict, text: str) -> bool:
+    """Whether the memory is nearly the sentence itself, so nothing was understood but the kind of thing it is."""
+    if found["category"] in ("workflow", "task", "intention", "goal"):
+        return False
+    words = split(found["normalised_content"])
+    return len(words) >= 0.8 * len(split(text)) and (len(words) > WHOLE or bool(CLAUSE.search(found["normalised_content"])))
 
 
 def _listed(text: str) -> list[dict]:
@@ -222,6 +237,9 @@ def _statement(s: str, explicit: bool) -> tuple[dict, float] | None:
     s = re.sub(r"\bi'?ve got to\b|\bi got to\b", "I have to", s, flags=re.I)
     if not s:
         return None
+    first = s.split()[0].lower()
+    if re.match(r"(?:have to|need to|should|must) \w", s, re.I) or first in PAST - DO - {"was", "were", "did", "said", "told", "born", "hurt"} and re.match(r"\w+ (?!is\b|was\b|are\b)\w", s):
+        s = f"I {s[0].lower()}{s[1:]}"  # "gotta call the bank", "met Priya yesterday"
     judged = JUDGED.search(s)
     unsure = bool(UNSURE.search(s)) and not (re.match(r"i (?:think|believe|feel)\b", s, re.I) and judged)
     if unsure:
@@ -239,7 +257,7 @@ def _statement(s: str, explicit: bool) -> tuple[dict, float] | None:
     found["reason"], found["uncertain"] = reason, unsure
     about = f"{s} {reason or ''}"
     found["topics"], found["entities"] = topics(about), _entities(s)
-    found["object"], found["normalised_content"] = (re.sub(r"\s+", " ", found[k]).strip(" ,.") for k in ("object", "normalised_content"))
+    found["object"], found["normalised_content"] = (re.sub(r"\s+(?=,)", "", re.sub(r"\s+", " ", found[k])).strip(" ,.") for k in ("object", "normalised_content"))
     return (found, sure) if found["normalised_content"] else None
 
 
@@ -278,6 +296,8 @@ def _shape(s: str, explicit: bool, unsure: bool) -> tuple[dict, float] | None:
         words = {"like": "Dislikes", "love": "Doesn't love", "enjoy": "Doesn't enjoy", "prefer": "Doesn't prefer", "hate": "Doesn't hate", "dislike": "Doesn't dislike"}
         content = f"{words.get(verb, 'Does not ' + verb) if no_ else upper_first(third(verb))} {'only ' if extra and extra[1].lower() == 'only' else ''}{what}"
         return memory("preference", "I", verb, what, content, negated=bool(no_) or verb in ("hate", "dislike", "despise", "detest")), SURE
+    if m := re.match(r"i(?: have|'ve)? (?:really |totally |completely )?(?:gone|went) off (.+?)(?: lately| recently)?$", s, re.I):
+        return memory("preference", "I", "no longer like", m[1], f"No longer likes {m[1]}", negated=True), SURE
     if m := re.match(r"i (?:can'?t|cannot|could not|couldn'?t) stand (.+)$", s, re.I):
         return memory("preference", "I", "dislike", m[1], f"Can't stand {m[1]}", negated=True), SURE
     if m := re.match(r"i(?:'m| am) (not )?(?:a (?:big |huge )?fan of|(?:really )?(?:fond of|into)|crazy about|obsessed with) (.+)$", s, re.I):

@@ -6,7 +6,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from backend.appolo.readers import LOCAL, LOCAL_GRAMMAR, Readers
+from backend.appolo.readers import LOCAL, Readers, grammar
 from backend.appolo.service import Answer, Appolo
 from backend.appolo.store import Memories
 from backend.brain.model import ModelError
@@ -96,7 +96,7 @@ class Companion:
 
     async def _warm_up(self):
         try:
-            await self.model.extract([{"role": "system", "content": LOCAL}, {"role": "user", "content": "Hi =>"}], LOCAL_GRAMMAR, 1)
+            await self.model.extract([{"role": "system", "content": LOCAL}, {"role": "user", "content": "Hi =>"}], grammar("Hi"), 1)
         except ModelError:
             self.warmed = None
 
