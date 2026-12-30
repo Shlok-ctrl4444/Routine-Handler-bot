@@ -77,7 +77,7 @@ def test_kronos_saves_in_appolo_and_finds_it_again(phone, host):
 
 def test_what_is_not_in_the_routine_may_be_a_memory(phone, host):
     ask(phone, host, "save in Appolo that my exam is on Friday", 1)
-    assert "exam is on Friday" in ask(phone, host, "when is my exam?", 2)
+    assert "exam is " in (answer := ask(phone, host, "when is my exam?", 2)) and any(day in answer for day in ("Friday", "tomorrow", "today"))  # depends on the day it runs
     assert "Appolo" not in ask(phone, host, "when is my dentist?", 3)
     assert "Appolo" not in ask(phone, host, "remember when we met", 4)
 
