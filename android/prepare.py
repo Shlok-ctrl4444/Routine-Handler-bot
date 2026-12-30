@@ -41,12 +41,13 @@ def ways_to_say_it() -> str:
     name = ["▁K RO N", "▁C RO N", "▁ CH RO N"]
     end = ["O S", "US", "OUS", "IS", "IC E", "A S"]
     ways = [f"{h} {n} {e} :1.0 #0.25 @kronos" for h in hey for n in name for e in end if not (h == "▁HE" and e == "IC E")]
-    hey = ["▁HE Y", "▁HA Y", "▁PA Y", "▁TA Y"]
-    name = ["A ▁BE LO W", "▁A ▁BE LO W", "▁UP ▁BE LO W", "▁A ▁BE LO VE", "▁A ▁BA LO", "▁A PO LO", "A PO LO", "▁A PO LO VE", "▁A PO LL O", "A PO LL O",
+    hey = ["▁HE Y", "▁HA Y", "▁HA Y S", "▁HA Y ' S", "▁PA Y", "▁TA Y"]
+    name = ["A ▁BE LO W", "▁A ▁BE LO W", "▁UP ▁BE LO W", "▁A ▁BE LO VE", "▁A ▁BA LO", "▁A ▁BA LL O", "▁A ▁PO LL O", "▁A PO LO", "A PO LO", "▁A PO LO VE", "▁A PO LL O", "A PO LL O",
             "▁A ▁PA LO", "▁A ▁PA LL O", "▁A ▁P E LO", "A ▁P E LO", "▁E P IL O", "▁APP AL LO W", "▁APP AL LO", "▁APP E AL O", "▁APP LE LO",
             "▁UP LO W", "▁UP ▁A LO", "▁UP ▁A LO W", "▁UP ▁A LO NG", "▁UP ▁HE LL O", "E P LO W", "E P ▁A LO W", "E P ▁A LO NG", "E P ▁HE LL O", "▁A LO W"]
     ways += [f"{h} {n} :1.0 #0.25 @appolo" for h in hey for n in name]
-    ways += [f"▁HE {n} :1.0 #0.25 @appolo" for n in ("▁A PO LO", "▁A PO LL O", "▁A ▁PA LL O", "▁A ▁P E LO", "▁A B O LU", "▁APP AL LO W", "▁APP E LL OW")]
+    ways += ["▁HE Y ▁BE LO W :1.0 #0.25 @appolo"]
+    ways += [f"▁HE {n} :1.0 #0.25 @appolo" for n in ("▁A ▁BE LO W", "▁E P IL O", "▁A PO LO", "▁A PO LL O", "▁A ▁PA LL O", "▁A ▁P E LO", "▁A B O LU", "▁APP AL LO W", "▁APP E LL OW")]
     return "\n".join(ways) + "\n"
 
 
