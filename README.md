@@ -35,7 +35,7 @@ The character is a marble Greek god with a gold laurel wreath, standing on an ar
 
 ### The reactor lock
 
-Kronos opens on the arc reactor, with a tesseract inside. Drag it a quarter turn to open the page. Set a secret code, a PIN, or both on that screen or in My routine. The code is three marks on the scale, 30 degrees apart, entered by letting go at each one. The PIN is four digits. Either one opens it. After five wrong tries, each further one has to wait 30 seconds. The keyboard works too: arrow keys turn it and Enter enters a mark.
+Kronos opens on the arc reactor, with a tesseract inside. Drag it a quarter turn to open the page. Set a secret code, a PIN, or both on that screen or in My routine. The code is one mark on the scale, entered by turning to it and letting go. There are 11 to choose from, so the PIN, four digits, keeps people out better. Either one opens it. A code of three marks from an older version is asked for once more, and then its first mark is the code. After five wrong tries, each further one has to wait 30 seconds. The keyboard works too: arrow keys turn it and Enter enters a mark.
 
 On the phone, the fingerprint or screen lock of the phone itself also opens it, in case you forget. The phone app locks again when it was out of sight for a minute. "Hey Kronos" still answers without the code or PIN.
 

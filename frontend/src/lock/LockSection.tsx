@@ -16,12 +16,13 @@ export function LockSection({ onLock }: { onLock: (setup: Kind | null) => void }
       <h2>Reactor lock</h2>
       <p className="hint">
         {code && pin
-          ? 'Kronos opens with your three marks on the reactor, or with your PIN.'
+          ? 'Kronos opens with one turn to your mark, or with your PIN.'
           : code
-            ? 'Kronos opens with your secret code: three marks on the reactor.'
+            ? 'Kronos opens with one turn of the reactor to your mark.'
             : pin
               ? 'Kronos opens with a quarter turn and your PIN.'
-              : 'Anyone can open Kronos with a quarter turn. Set a secret code (three marks on the reactor, like a safe), a PIN, or both.'}
+              : 'Anyone can open Kronos with a quarter turn. Set a secret code (the mark to turn it to), a PIN, or both.'}
+        {code && ' There are only 11 marks to try, so a PIN keeps people out better.'}
         {(code || pin) && deviceLock && " If you forget it, your phone's own fingerprint or screen lock opens it too."}
       </p>
       <div className="actions">

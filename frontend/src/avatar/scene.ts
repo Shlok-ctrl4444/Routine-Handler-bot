@@ -11,6 +11,7 @@ import { AvatarController } from '../../../avatar/avatar-controller.js';
 import { Reactor } from '../lock/reactor';
 import { phone } from '../phone/phone';
 import { moveRoom } from '../room/Room';
+import { Arrival, PAGE_AT_MS, Scan, surface } from './arrival';
 import { Brain, type BrainState } from './brain';
 
 // This model is not in the repository. Without it the page shows the first character.
@@ -146,21 +147,28 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
   let model: THREE.Object3D | null = null;
   let avatar: AvatarController | null = null;
   let brain: Brain | null = null;
+  let scan: Scan | null = null;
+  /** Where Kronos is, for the light that builds him, and how tall he is. */
+  let form: Float32Array | null = null;
+  let top = 0.5;
+  let arrival: Arrival | null = null;
+  /** Where the picture will be on the page, seen from where it is now. */
+  let after = { x: 0, y: 0, w: 1, h: 1 };
   let who = first;
   let state: BrainState = 'idle';
   let sound: [AudioContext, AudioNode] | null = null;
 
-  /** Puts the camera where it belongs for the lock or for Kronos. */
-  const aim = () => {
-    const { clientWidth: w, clientHeight: h } = host;
-    if (!w || !h) return;
-    camera.aspect = w / h;
-    orbit.enabled = !shut;
-    const size = shut ? SIZE : FLOOR_SIZE;
+  /** Moves the reactor from the size of the lock, 0, to that of the floor under Kronos, 1. */
+  const settle = (k: number) => {
+    const size = SIZE + (FLOOR_SIZE - SIZE) * k;
     reactor.root.scale.setScalar(size);
-    reactor.root.position.y = shut ? 0 : -0.085 * size;
+    reactor.root.position.y = -0.085 * size * k;
     ground.position.y = reactor.root.position.y - 0.125 * size;
-    if (shut) {
+  };
+  /** Puts the camera where it belongs for the lock or for Kronos. While the lock opens, `part` is the place of his picture in this one. */
+  const place = (lock: boolean, w: number, h: number, part?: typeof after) => {
+    camera.aspect = part ? part.w / part.h : w / h;
+    if (lock) {
       // On a wide screen the text is in the corner; on a tall one it is below, and there is room to look down more steeply.
       const wide = camera.aspect > 1.6;
       const tilt = wide ? 0.86 : 1.02;
@@ -175,10 +183,31 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       orbit.target.set(0, 0.235, 0);
       if (!turnedByUser) camera.position.set(0.26, 0.56, 1.7);
       camera.position.sub(orbit.target).setLength(Math.max(1.95, 1.72 / camera.aspect)).add(orbit.target);
-      camera.setViewOffset(w, h, 0, h * 0.02, w, h);
+      if (part) camera.setViewOffset(part.w, part.h, -part.x, part.h * 0.02 - part.y, w, h);
+      else camera.setViewOffset(w, h, 0, h * 0.02, w, h);
     }
     camera.lookAt(orbit.target);
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  };
+  const aim = () => {
+    const { clientWidth: w, clientHeight: h } = host;
+    if (!w || !h) return;
+    orbit.enabled = !shut;
+    const k = shut ? (arrival?.glide ?? 0) : 1;
+    settle(k);
+    if (!shut || !k) return place(shut, w, h);
+    // On the way: between the two pictures, in an arc around the reactor.
+    place(true, w, h);
+    const from = { at: new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target)), to: orbit.target.clone(), lens: camera.projectionMatrix.clone() };
+    place(false, w, h, after);
+    const at = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
+    at.set(mix(from.at.radius, at.radius, k), mix(from.at.phi, at.phi, k), mix(from.at.theta, at.theta, k));
+    orbit.target.lerpVectors(from.to, orbit.target.clone(), k);
+    camera.position.setFromSpherical(at).add(orbit.target);
+    camera.lookAt(orbit.target);
+    camera.projectionMatrix.elements.forEach((v, i, all) => (all[i] = mix(from.lens.elements[i], v, k)));
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld();
   };
   let turnedByUser = false;
@@ -203,6 +232,7 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     scene.environment?.dispose();
     pmrem.dispose();
     brain?.dispose();
+    arrival?.dispose();
     forget(scene);
     background.dispose();
     reactor.dispose();
@@ -211,20 +241,35 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     renderer.domElement.remove();
   };
 
+  /** How much of Kronos there is, when he comes without the reactor opening. */
   let rise = 1;
+  /** Whether the light of this arrival builds him. */
+  let built = false;
+  const endArrival = () => {
+    if (!arrival) return;
+    scene.remove(arrival.root);
+    arrival.dispose();
+    arrival = null;
+    rise = built ? 1 : rise;
+  };
   const draw = (seconds: number) => {
+    if (arrival) {
+      arrival.update(seconds, renderer.domElement.height);
+      reactor.open = arrival.opened;
+      if (shut) aim();
+      if (arrival.over && !shut) endArrival();
+    }
+    const coming = !shut || (arrival?.shown ?? 0) > 0;
     if (who === 'kronos') avatar?.update(seconds);
-    brain?.update(seconds, who === 'appolo' && !shut);
+    brain?.update(seconds, who === 'appolo' && coming);
     const voice = shut ? 0 : ((who === 'appolo' ? brain : avatar)?.level ?? 0);
     voiceLight.intensity = 0.12 * voice;
     reactor.update(seconds, voice);
-    bloom.strength = shut ? 0.26 + 0.2 * Math.min(1.5, reactor.drive) : 0.3;
+    bloom.strength = (shut ? 0.26 + 0.2 * Math.min(1.5, reactor.drive) * (1 - reactor.open) + 0.04 * reactor.open : 0.3) + 0.3 * (arrival?.burst ?? 0);
     if (model) {
-      model.visible = !shut && who === 'kronos';
+      model.visible = coming && who === 'kronos';
       if (model.visible) rise = Math.min(1, rise + seconds / 0.9);
-      const k = 1 - (1 - rise) ** 3;
-      model.scale.setScalar(0.4 + 0.6 * k);
-      model.position.y = -0.1 * (1 - k);
+      scan?.set(arrival && built ? arrival.shown : rise, top);
     }
     composer.render();
   };
@@ -232,12 +277,29 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
   host.append(renderer.domElement);
   resize.observe(host);
 
+  /** Sends a model to the graphics chip while the lock is still shut, so the picture doesn't stop when he appears. */
+  const prepare = (root: THREE.Object3D) => {
+    renderer.setRenderTarget(target);
+    renderer.compile(root, camera, scene);
+    renderer.setRenderTarget(null);
+    root.traverse((thing) => {
+      const { material } = thing as THREE.Mesh;
+      for (const one of material ? [material].flat() : [])
+        for (const part of Object.values(one)) if (part instanceof THREE.Texture) renderer.initTexture(part);
+    });
+  };
   const loadKronos = () =>
     new GLTFLoader().loadAsync(modelUrl).then((g) => {
       if (closed) return;
       model = g.scene;
-      model.visible = !shut && who === 'kronos';
+      model.visible = false;
       scene.add(model);
+      form = surface(model, phone ? 2600 : 5200);
+      top = 0.1;
+      for (let i = 1; i < form.length; i += 3) top = Math.max(top, form[i]);
+      scan = new Scan(model);
+      rise = 0;
+      prepare(model);
       avatar = new AvatarController(model);
       avatar.setState(kronosState(state));
       if (sound) avatar.connect(...sound);
@@ -250,11 +312,11 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       if (sound) brain.connect(...sound);
       scene.add(brain.root);
     });
-  const coming: Partial<Record<Who, Promise<void>>> = {};
+  const loads: Partial<Record<Who, Promise<void>>> = {};
   /** Loads him once. A failed try can be repeated. */
   const need = (name: Who) =>
-    (coming[name] ??= (name === 'kronos' ? loadKronos() : loadAppolo()).catch((error: unknown) => {
-      delete coming[name];
+    (loads[name] ??= (name === 'kronos' ? loadKronos() : loadAppolo()).catch((error: unknown) => {
+      delete loads[name];
       throw error;
     }));
   /** Takes the one who isn't shown out of a phone's memory. He is loaded again when he is called, which takes a moment. */
@@ -263,13 +325,13 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       scene.remove(brain.root);
       brain.dispose();
       brain = null;
-      delete coming.appolo;
+      delete loads.appolo;
     } else if (name === 'kronos' && model) {
       scene.remove(model);
       avatar?.disconnect();
       forget(model);
-      model = avatar = null;
-      delete coming.kronos;
+      model = avatar = scan = form = null;
+      delete loads.kronos;
     }
   };
 
@@ -329,14 +391,31 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
       typing = on;
       aim();
     },
+    /** Opens the reactor and lets him arrive. `part` is where his picture will be once `setLocked(false)` is called, which should be after the returned number of milliseconds. */
+    unlock(part: typeof after) {
+      if (!shut || arrival) return 0;
+      after = part;
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const body = who === 'kronos' ? form : brain && surface(brain.root, phone ? 2600 : 5200);
+      built = !!form && who === 'kronos';
+      reactor.drive = 1.5;
+      arrival = new Arrival(body, calm);
+      scene.add(arrival.root);
+      return calm ? PAGE_AT_MS / 3 : PAGE_AT_MS;
+    },
     /** Shuts the reactor over him, or shows him. */
     setLocked(on: boolean) {
-      if (on === shut) return;
+      if (on === shut) {
+        if (!on || !arrival) return;
+      }
       shut = on;
-      reactor.open = on ? 0 : 1;
+      if (on) endArrival();
+      if (!arrival) {
+        reactor.open = on ? 0 : 1;
+        rise = on ? 1 : 0;
+      }
       reactor.drive = 0;
-      reactor.angle = 0;
-      rise = on ? 1 : 0;
+      if (on) reactor.angle = 0;
       turnedByUser = false;
       aim();
     },
@@ -349,6 +428,7 @@ export async function createScene(host: HTMLElement, locked: boolean, onLost: (e
     dispose,
   };
 }
+const mix = THREE.MathUtils.lerp;
 const kronosState = (state: BrainState) => (state === 'listening' || state === 'thinking' ? state : 'idle');
 
 export type Scene = Awaited<ReturnType<typeof createScene>>;

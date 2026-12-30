@@ -413,9 +413,10 @@ export class Reactor {
         faces.forEach((f, i) => f.corners.forEach((c, j) => at.setXYZ(i * 4 + j, this.points[c].x, this.points[c].y, this.points[c].z)));
         at.needsUpdate = true;
       }
-      this.core.rotation.z = Math.PI / 4 + 0.06 * Math.sin(time * 0.7);
-      this.core.scale.setScalar(1 + 0.03 * Math.sin(time * 1.6) + open * 1.6);
-      this.glass.opacity = (0.6 + 0.12 * power) * show * flicker;
+      this.core.rotation.z = Math.PI / 4 + 5 * open * open + 0.06 * Math.sin(time * 0.7);
+      // It falls together into a point as the reactor opens.
+      this.core.scale.setScalar((1 + 0.03 * Math.sin(time * 1.6)) * (1 - 0.94 * open * open));
+      this.glass.opacity = (0.6 + 0.12 * power) * Math.sqrt(show) * flicker;
       this.links.opacity = (0.35 + 0.12 * power) * show;
       this.hazes[0].material.opacity = (0.22 + 0.14 * power) * show;
       this.hazes[1].material.opacity = (0.6 + 0.2 * Math.min(1, power)) * show * flicker;

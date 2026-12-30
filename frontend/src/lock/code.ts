@@ -1,7 +1,9 @@
 /** The secrets of the reactor lock. It keeps people out of the page on this device. It does not encrypt anything. */
 
-/** How many marks make a code, and digits a PIN. */
-export const LENGTH = { code: 3, pin: 4 };
+/** One turn to a mark is the code. A PIN has four digits. */
+export const LENGTH = { code: 1, pin: 4 };
+/** Codes used to be three marks. Such a code is asked for once more, and then only its first mark is kept. */
+const OLD_CODE = 3;
 /** Marks are this many degrees apart. */
 export const STEP = 30;
 const TRIES = 5;
@@ -10,7 +12,7 @@ const KEY = 'kronos-lock';
 
 /** The two secrets that open the lock: marks on the reactor, or a PIN. Either one is enough. */
 export type Kind = 'code' | 'pin';
-type Secret = { salt: string; hash: string };
+type Secret = { salt: string; hash: string; marks?: 1 };
 type Saved = { code?: Secret; pin?: Secret; wrong: number; until: number };
 
 const read = (): Saved => {
@@ -29,6 +31,8 @@ async function digest(code: number[], salt: string) {
 }
 
 export const has = (kind: Kind) => !!read()[kind];
+/** How much has to be entered for the secret that is saved. */
+export const lengthOf = (kind: Kind) => (kind === 'code' && read().code && !read().code!.marks ? OLD_CODE : LENGTH[kind]);
 /** Whether opening it takes more than a turn. */
 export const isSecret = () => has('code') || has('pin');
 export function remove(kind: Kind) {
@@ -38,7 +42,7 @@ export function remove(kind: Kind) {
 export async function save(kind: Kind, entered: number[]) {
   const salt = crypto.randomUUID();
   const hash = await digest(entered, salt);
-  write({ ...read(), [kind]: { salt, hash }, wrong: 0, until: 0 });
+  write({ ...read(), [kind]: { salt, hash, ...(kind === 'code' && { marks: 1 }) }, wrong: 0, until: 0 });
 }
 
 /** Seconds until it may be tried again, or 0. */
@@ -53,5 +57,6 @@ export async function attempt(kind: Kind, entered: number[]) {
   const wrong = right ? 0 : saved.wrong + 1;
   // After five wrong tries, every further one has to wait.
   write({ ...saved, wrong, until: wrong >= TRIES ? Date.now() + WAIT_MS : 0 });
+  if (right && entered.length > LENGTH[kind]) await save(kind, entered.slice(0, LENGTH[kind]));
   return right;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Scene } from '../avatar/scene';
 import { onUnlocked, phone, usePhone } from '../phone/phone';
-import { attempt, has, isSecret, LENGTH, save, STEP, waiting, type Kind } from './code';
+import { attempt, has, isSecret, LENGTH, lengthOf, save, STEP, waiting, type Kind } from './code';
 
 type Props = {
   scene: Scene | null;
@@ -34,6 +34,8 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
   const calm = useRef(0);
   const deviceLock = !!usePhone()?.secure;
   const kind: Kind = pad ? 'pin' : 'code';
+  const [oldCode] = useState(() => !setup && lengthOf('code') > LENGTH.code);
+  const length = setup ? LENGTH[kind] : lengthOf(kind);
   /** A turn is all it takes: to open it, or to get to the PIN. */
   const free = !pad && !setup && !secrets.code;
   const secret = secrets.code || secrets.pin;
@@ -61,6 +63,8 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
       scene.reactor.drive = drive;
     }
   };
+  /** Back to the top, the short way, so every try is the same turn. */
+  const back = () => show(Math.round(turn.current.angle / 360) * 360, 0);
   const reset = (text = '') => {
     typed.current = [];
     setEntered([]);
@@ -78,22 +82,25 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
     typed.current = all;
     setNote('');
     setEntered(all);
-    if (all.length < LENGTH[kind]) return;
+    if (all.length < length) return;
     busy.current = true;
     if (setup) {
       if (!first) {
         setFirst(all);
         reset();
+        if (!pad) back();
       } else if (first.join() === all.join()) {
         await save(kind, all);
         open();
       } else {
         setFirst(null);
         reset('Those were different. Choose again.');
+        if (!pad) back();
       }
     } else if (await attempt(kind, all)) open();
     else {
       reset(pad ? "That isn't the PIN. Try again." : "That isn't the code. Try again.");
+      if (!pad) back();
       setWait(waiting());
     }
     busy.current = false;
@@ -146,12 +153,18 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
       turnedEnough();
     }
   };
+  /** Enters the mark it is at. The top is where it starts, so one turn that ends there doesn't count. */
+  const letGo = () => {
+    const at = onScale(turn.current.angle);
+    if (at || length > 1) void enter(at);
+    else setNote(setup ? 'Choose another mark than the top.' : '');
+  };
   const up = () => {
     const t = turn.current;
     if (t.from === null) return;
     t.from = null;
     show(free ? t.angle : nearest(t.angle), 0);
-    if (!free && t.far >= STEP / 2) void enter(onScale(t.angle));
+    if (!free && t.far >= STEP / 2) letGo();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (blocked || busy.current) return;
@@ -168,7 +181,7 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
       if (free && Math.abs(turn.current.angle) >= ENOUGH) turnedEnough();
     } else if (e.key === 'Enter' && !free) {
       show(turn.current.angle, 0);
-      void enter(onScale(turn.current.angle));
+      letGo();
     }
   };
 
@@ -176,7 +189,7 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
     ? 'Opening'
     : setup
       ? first
-        ? pad ? 'Type it again' : 'Turn to them again'
+        ? pad ? 'Type it again' : 'Turn to it again'
         : pad ? 'Choose a PIN' : 'Choose your code'
       : pad ? 'Enter your PIN' : free ? 'Rotate to open' : 'Turn to your code';
   const hint = done
@@ -187,8 +200,8 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
         (pad
           ? setup ? (first ? 'Repeat the PIN to save it.' : 'Four digits.') : ''
           : setup
-            ? first ? 'Repeat the three marks to save the code.' : 'Turn to a mark and let go, three times.'
-            : free ? 'Drag the ring a quarter turn.' : 'Let go at each of your three marks.');
+            ? first ? 'Repeat it once to save it.' : 'Turn to a mark and let go.'
+            : free ? 'Drag the ring a quarter turn.' : oldCode ? 'Enter your three marks one last time. After this, the first one is enough.' : 'Let go at your mark.');
   const swap = (to: boolean) => {
     reset();
     setPad(to);
@@ -214,7 +227,7 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
           className="turner"
           tabIndex={0}
           role="slider"
-          aria-label={free ? 'Reactor. Turn it with the arrow keys to open.' : 'Reactor. Turn it with the arrow keys, and press Enter at each mark.'}
+          aria-label={free ? 'Reactor. Turn it with the arrow keys to open.' : 'Reactor. Turn it with the arrow keys, and press Enter at your mark.'}
           aria-valuemin={0}
           aria-valuemax={359}
           aria-valuenow={onScale(angle)}
@@ -225,9 +238,9 @@ export function Lock({ scene, setup, onSetup, onOpen }: Props) {
         {!pad && <output aria-hidden="true">{onScale(angle)}°</output>}
         <h2>{title}</h2>
         <p role="status">{hint}</p>
-        {!free && (
-          <div className="marks" role="img" aria-label={`${entered.length} of ${LENGTH[kind]} entered`}>
-            {Array.from({ length: LENGTH[kind] }, (_, i) => (
+        {!free && length > 1 && (
+          <div className="marks" role="img" aria-label={`${entered.length} of ${length} entered`}>
+            {Array.from({ length }, (_, i) => (
               <i key={i} className={done || i < entered.length ? 'on' : ''} />
             ))}
           </div>

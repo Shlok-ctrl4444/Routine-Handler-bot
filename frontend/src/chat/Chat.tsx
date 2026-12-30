@@ -16,8 +16,19 @@ import { Icon, MicIcon } from './Icon';
 import { useChat } from './useChat';
 import { Welcome } from './Welcome';
 
-/** The same as the flash's time to its peak in style.css. */
-const FLASH_MS = 1000;
+/** Where the character's picture will be when the lock is gone, seen from where it is now. */
+function whereAfter() {
+  const app = document.querySelector('.app')!;
+  const picture = app.querySelector('.avatar')!;
+  const lock = app.querySelector<HTMLElement>('.lock');
+  const now = picture.getBoundingClientRect();
+  if (lock) lock.hidden = true;
+  app.classList.remove('locked');
+  const next = picture.getBoundingClientRect();
+  app.classList.add('locked');
+  if (lock) lock.hidden = false;
+  return { x: next.x - now.x, y: next.y - now.y, w: next.width, h: next.height };
+}
 const NAMES: Record<Who, string> = { kronos: 'Kronos', appolo: 'APPOLO' };
 const STEPS = { thinking: 'Thinking', extracting: 'Understanding', saving: 'Saving', retrieving: 'Looking it up' };
 
@@ -53,15 +64,15 @@ export function Chat() {
   useLockWhenAway(() => lock === null && shut(null));
   const open = useCallback(() => {
     setLock('opening');
-    if (scene) scene.reactor.drive = 1.5;
+    const wait = scene?.unlock(whereAfter()) ?? 300;
     void player?.wake(); // turning the reactor counts as the tap that sound needs
-    // The page changes at the brightest moment of the flash.
+    // The page comes when the camera has arrived at him.
     setTimeout(() => {
       setLock(null);
       setSetup(null);
       scene?.setLocked(false);
       if (!phone) box.current?.focus();
-    }, FLASH_MS);
+    }, wait);
   }, [scene, player]);
 
   // On the chat page the reminder is already in the conversation.
@@ -120,7 +131,6 @@ export function Chat() {
       <Room />
       <Avatar who={who} state={listening ? 'listening' : thinking && !partial ? state : error && who === 'appolo' ? 'error' : 'idle'} player={player} locked={locked} onScene={setScene} />
       {locked && <Lock key={setup} scene={scene} setup={setup} onSetup={setSetup} onOpen={open} />}
-      <div className={lock === 'opening' ? 'flash on' : 'flash'} />
       <main inert={locked}>
         <header>
           <div>

@@ -70,8 +70,9 @@ nav [aria-pressed='true'] { color: var(--accent); }
 .typing .actions { margin-top: 6px; }
 .lock .actions { justify-content: inherit; }
 .lock.bare .turner { inset: auto; left: 50%; top: 42%; width: min(70vw, 50vh); aspect-ratio: 1; transform: translate(-50%, -50%); border: 14px solid #74d3ff40; box-shadow: 0 0 40px #74d3ff30, inset 0 0 40px #74d3ff30; }
-.flash { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; background: radial-gradient(circle at 50% 42%, #f2fcff, #8fdcff 35%, #2a8fd0cc 75%); transition: opacity 0.7s ease-out; }
-.flash.on { opacity: 1; transition: opacity 0.55s ease-in 0.45s; }
+.lock.done { pointer-events: none; opacity: 0; transition: opacity 0.4s ease-out 0.1s; }
+.app:not(.locked) main { animation: page 0.55s ease-out; }
+@keyframes page { from { opacity: 0; } }
 
 /* Buttons and fields */
 button { font: inherit; min-height: 44px; min-width: 84px; padding: 8px 18px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel); color: inherit; cursor: pointer; transition: transform 0.12s, background-color 0.2s, color 0.2s; }
