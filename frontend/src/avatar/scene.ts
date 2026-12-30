@@ -93,10 +93,12 @@ function forget(root: THREE.Object3D) {
 
 export type Who = 'kronos' | 'appolo';
 
-/** Draws the reactor inside `host`, and Kronos or APPOLO on it once it is open. Each is loaded when he is first needed. */
-export async function createScene(host: HTMLElement, locked: boolean, first: Who = 'kronos') {
+/** Draws the reactor inside `host`, and Kronos or APPOLO on it once it is open. Each is loaded when he is first needed. Calls `onLost` when the graphics chip drops the picture, and then a new scene is needed. */
+export async function createScene(host: HTMLElement, locked: boolean, onLost: (error: unknown) => void, first: Who = 'kronos') {
+  let closed = false;
   await document.fonts.load('600 40px Rajdhani').catch(() => {}); // the scale is drawn with it
   const renderer = new THREE.WebGLRenderer();
+  renderer.domElement.addEventListener('webglcontextlost', () => closed || onLost('graphics lost'));
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -119,7 +121,7 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
   voiceLight.position.set(0, 0.12, 0.32);
   scene.add(voiceLight);
 
-  const reactor = new Reactor();
+  const reactor = new Reactor(!!phone);
   const ground = floor();
   scene.add(reactor.root, ground);
 
@@ -131,7 +133,7 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
   orbit.maxDistance = 4.5;
   orbit.maxPolarAngle = 1.62;
 
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 });
   const composer = new EffectComposer(renderer, target);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.45, 1);
   composer.addPass(new RenderPass(scene, camera));
@@ -147,7 +149,6 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
   let who = first;
   let state: BrainState = 'idle';
   let sound: [AudioContext, AudioNode] | null = null;
-  let closed = false;
 
   /** Puts the camera where it belongs for the lock or for Kronos. */
   const aim = () => {
@@ -168,7 +169,7 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
       const away = Math.max(wide ? 2.95 : 3.9, 3.35 / camera.aspect) * (up ? 1.3 : 1);
       orbit.target.set(0, 0, 0);
       camera.position.set(0, Math.sin(tilt) * away, Math.cos(tilt) * away);
-      reactor.arrows.visible = wide && w >= 1200;
+      if (reactor.arrows) reactor.arrows.visible = wide && w >= 1200;
       camera.setViewOffset(w, h, wide ? w * 0.09 : 0, h * (wide ? 0.01 : up ? 0.255 : camera.aspect > 0.8 ? 0.13 : 0.09), w, h);
     } else {
       orbit.target.set(0, 0.235, 0);
@@ -198,11 +199,15 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
     resize.disconnect();
     orbit.dispose();
     composer.dispose();
+    bloom.dispose();
+    scene.environment?.dispose();
     pmrem.dispose();
     brain?.dispose();
+    forget(scene);
     background.dispose();
     reactor.dispose();
     renderer.dispose();
+    renderer.forceContextLoss(); // gives the memory back now, not at some later time
     renderer.domElement.remove();
   };
 
@@ -267,7 +272,6 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
       delete coming.kronos;
     }
   };
-  const arrived = need(who);
 
   let last = performance.now();
   let frames = 0;
@@ -297,8 +301,6 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
   const caster = new THREE.Raycaster();
   return {
     reactor,
-    /** Resolves when the one who was asked for first is ready. */
-    arrived,
     /** Brings Kronos or APPOLO. Resolves when he is loaded. */
     setCompanion(next: Who) {
       if (next !== who && next === 'kronos') rise = 0;
@@ -329,6 +331,7 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
     },
     /** Shuts the reactor over him, or shows him. */
     setLocked(on: boolean) {
+      if (on === shut) return;
       shut = on;
       reactor.open = on ? 0 : 1;
       reactor.drive = 0;

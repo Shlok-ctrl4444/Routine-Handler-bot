@@ -10,7 +10,7 @@ type Native = {
   playing(on: boolean): void;
   state(): string;
   set(name: string, on: boolean): void;
-  ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'teach_appolo' | 'forget_appolo' | 'voice' | 'contacts' | 'unlock'): void;
+  ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'teach_appolo' | 'forget_appolo' | 'voice' | 'contacts' | 'unlock' | 'character'): void;
   openApp(): void;
   close(): void;
 };

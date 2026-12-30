@@ -83,6 +83,7 @@ class MainActivity : Activity() {
             "teach_appolo" -> Engine.ears.teach(Ears.APPOLO)
             "forget" -> { Engine.settings.teach(Ears.KRONOS, emptyList()); Engine.note = "Forgotten." }
             "forget_appolo" -> { Engine.settings.teach(Ears.APPOLO, emptyList()); Engine.note = "Forgotten." }
+            "character" -> { Page.retry(); recreate() }
             "unlock" -> {
                 @Suppress("DEPRECATION") // the replacement needs Android 11
                 val confirm = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Open Kronos", null)

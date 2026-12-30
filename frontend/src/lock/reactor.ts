@@ -147,8 +147,7 @@ function haze(color: number, size: number) {
 
 const PLATE = 1.72; // how far the printed scale reaches
 /** Drawn on the floor around the reactor: its scale in degrees, or the turning arrows beside it. */
-function dialTexture(arrows: boolean) {
-  const size = 2048;
+function dialTexture(arrows: boolean, size: number) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const g = canvas.getContext('2d')!;
@@ -234,7 +233,7 @@ export class Reactor {
   private readonly core = new THREE.Group();
   private readonly dial: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   /** For screens wide enough to show them. */
-  readonly arrows: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly arrows: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null;
   private readonly swept: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly plasma: THREE.MeshStandardMaterial;
   private readonly strips: THREE.MeshStandardMaterial;
@@ -256,7 +255,8 @@ export class Reactor {
   /** From 0, with the tesseract in it, to 1, when it is the floor under Kronos. */
   open = 0;
 
-  constructor() {
+  /** `small` is for phones: a smaller scale, and no arrows, because they never fit there. */
+  constructor(small: boolean) {
     const metal = new THREE.MeshStandardMaterial({ color: 0x787f86, metalness: 0.9, roughness: 0.42, envMapIntensity: 2.8 });
     const edge = new THREE.MeshStandardMaterial({ color: 0x8b949c, metalness: 1, roughness: 0.32, envMapIntensity: 2.2 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x1a2026, metalness: 0.85, roughness: 0.5, envMapIntensity: 1.7 });
@@ -350,14 +350,16 @@ export class Reactor {
     this.arcs.frustumCulled = false;
 
     const print = (arrows: boolean) => {
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PLATE * 2, PLATE * 2), new THREE.MeshBasicMaterial({ map: dialTexture(arrows), transparent: true, depthWrite: false }));
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PLATE * 2, PLATE * 2), new THREE.MeshBasicMaterial({ map: dialTexture(arrows, small ? 1024 : 2048), transparent: true, depthWrite: false }));
       mesh.position.z = -0.1;
       return mesh;
     };
     this.dial = print(false);
-    this.arrows = print(true);
-    this.dial.add(this.arrows);
-    this.arrows.position.z = 0;
+    this.arrows = small ? null : print(true);
+    if (this.arrows) {
+      this.arrows.position.z = 0;
+      this.dial.add(this.arrows);
+    }
     this.swept = new THREE.Mesh(new THREE.RingGeometry(1.06, 1.13, 128, 1), new THREE.MeshBasicMaterial({ ...clear, color: 0x49c4ff }));
     this.swept.renderOrder = 1;
     this.swept.position.z = 0.02; // above the floor, so the far side isn't hidden behind the ring
@@ -393,7 +395,7 @@ export class Reactor {
     const show = 1 - open;
     this.core.visible = show > 0.01;
     this.dial.material.opacity = (0.5 + 0.5 * Math.min(1, power)) * show;
-    this.arrows.material.opacity = this.dial.material.opacity;
+    if (this.arrows) this.arrows.material.opacity = this.dial.material.opacity;
     this.dial.visible = this.swept.visible = this.dial.material.opacity > 0.01;
     // The part of the scale it has been turned over lights up.
     const turned = ((this.shownAngle % 360) + 360) % 360;

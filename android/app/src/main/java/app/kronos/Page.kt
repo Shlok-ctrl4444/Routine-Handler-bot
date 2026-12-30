@@ -129,6 +129,9 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
         /** Without the 3D character, until the screen is opened anew. The app itself keeps running for the names, so that is not enough to try him again. */
         private var plain = false
 
+        /** The user wants to try the character again. */
+        fun retry() { plain = false }
+
         /** Called as a screen is made. It has a saved state when it is only made again. */
         fun fresh(state: Bundle?) { if (state == null) plain = false }
     }

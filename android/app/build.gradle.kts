@@ -16,8 +16,8 @@ android {
         applicationId = "app.kronos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
         // "-Pabis=x86_64" builds for the emulator.
         ndk { abiFilters += (findProperty("abis") as String? ?: "arm64-v8a").split(",") }
     }
