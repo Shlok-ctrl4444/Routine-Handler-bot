@@ -6,7 +6,7 @@ import pandas as pd
 COLORS = ["#1ba3c6", "#c98500", "#9085e9", "#d95926", "#3987e5", "#d55181"]
 UP, DOWN, INK, SOFT, GRID, PANEL = "#1fa971", "#e0574f", "#e6edf3", "#93a1ae", "#1a2129", "#0b0e11"
 SEQUENTIAL = [[0, "#0d2a35"], [0.5, "#14708a"], [1, "#7fe3fa"]]
-DIVERGING = [[0, "#e0574f"], [0.5, "#2a313a"], [1, "#1ba3c6"]]
+DIVERGING = [[0, "#b8443c"], [0.5, "#20272f"], [1, "#12748f"]]
 MOST = 4000  # points of one line; more can't be seen
 
 
@@ -76,12 +76,12 @@ def dots(x, y, name: str = "", color: int | str = 0, text=None, size: int = 8, *
 def heat(z, x, y, middle: bool = True, text: str = ".2f", limit: float | None = None) -> dict:
     z = np.asarray(z, float); top = limit or float(np.nanmax(np.abs(z))) or 1
     return {"type": "heatmap", "z": [plain(r) for r in z], "x": [str(v) for v in x], "y": [str(v) for v in y], "colorscale": DIVERGING if middle else SEQUENTIAL, "xgap": 2, "ygap": 2,
-            **({"zmin": -top, "zmax": top, "zmid": 0} if middle else {}), **({"texttemplate": "%{z:" + text + "}"} if z.size <= 260 else {}), "hovertemplate": "%{y}, %{x}: %{z:" + text + "}<extra></extra>",
+            **({"zmin": -top, "zmax": top, "zmid": 0} if middle else {}), **({"texttemplate": "%{z:" + text + "}", "textfont": {"color": "#f4f7fa"}} if z.size <= 260 else {}), "hovertemplate": "%{y}, %{x}: %{z:" + text + "}<extra></extra>",
             "colorbar": {"thickness": 10, "outlinewidth": 0, "tickformat": text}}
 
 
 def box(groups: dict[str, np.ndarray]) -> list[dict]:
-    return [{"type": "box", "y": plain(v[-6000:]), "name": k, "marker": {"color": COLORS[i % 6], "size": 3}, "line": {"width": 1.5}, "showlegend": False} for i, (k, v) in enumerate(groups.items())]
+    return [{"type": "box", "y": plain(v[-6000:]), "name": k, "marker": {"color": COLORS[0], "size": 3}, "line": {"width": 1.5}, "showlegend": False} for k, v in groups.items()]
 
 
 def level(y: float, row: int = 1, color: str = SOFT) -> dict:
@@ -102,7 +102,7 @@ def figure(traces: list[dict], titles: list[str] | str = "", heights: list[float
     last = "y" if len(titles) == 1 else f"y{len(titles)}"
     layout["xaxis"] = {"anchor": last, "gridcolor": GRID, "zeroline": False, "title": {"text": x_title}, "automargin": True, "rangeslider": {"visible": False},
                        **({"type": "date", "showspikes": True, "spikemode": "across", "spikethickness": 1, "spikecolor": SOFT, "spikedash": "solid", **({"rangebreaks": [{"bounds": ["sat", "mon"]}]} if daily else {})} if dates else {})}
-    if len(titles) > 1: layout["xaxis"]["anchor"] = last
+    if not dates and traces and all(isinstance(v, str) for v in traces[0].get("x") or [0]): layout["xaxis"]["type"] = "category"
     layout.update({"shapes": list(shapes), "hovermode": "x unified" if dates else "closest", "bargap": 0.12, "paper_bgcolor": PANEL, "plot_bgcolor": PANEL, "font": {"color": SOFT, "size": 12},
                    "legend": {"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "font": {"color": INK}}, "margin": {"l": 14, "r": 14, "t": 34, "b": 30}, "colorway": COLORS,
                    "height": 340 + 105 * (len(titles) - 1)})

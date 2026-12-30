@@ -180,3 +180,9 @@ def test_simulation_is_repeatable(bars):
     r = bars["close"].pct_change()
     assert (pf.simulate(r, 50, 200, seed=3) == pf.simulate(r, 50, 200, seed=3)).all()
     assert np.log(pf.simulate(r, 100, 20000, "normal")[-1]).mean() == pytest.approx(100 * np.log1p(r).mean(), abs=0.005)
+
+
+def test_frontier_runs_from_least_variance_to_the_best_return():
+    cov, mean = np.diag([0.02, 0.05, 0.09]), np.array([0.05, 0.08, 0.15])
+    line = pf.frontier(mean, cov)
+    assert len(line) == 25 and line[-1] == (pytest.approx(0.3, abs=1e-3), pytest.approx(0.15, abs=1e-4)) and all(a[0] <= b[0] + 1e-6 for a, b in zip(line, line[1:]))

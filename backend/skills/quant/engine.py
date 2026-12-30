@@ -261,6 +261,9 @@ def versions() -> dict:
     return out
 
 
+BARS = {"1d": "daily", "1wk": "weekly", "1mo": "monthly", "1h": "hourly"}
+
+
 def daily(m: dict) -> bool: return m["timeframe"] == "1d"
 
 
@@ -309,13 +312,13 @@ def import_csv(e: Engine, symbol, csv, exchange, adjustment, currency, source):
     m = e.store.write({"id": id, "symbol": name, "name": name, "exchange": exchange, "provider": "csv", "timeframe": timeframe, "adjustment": adjustment, "currency": currency[:5].upper(), "timezone": "as in the file",
                        "source": f"CSV file: {source[:100]}", "quality": quality.report(good, cleaned, timeframe)}, good, "a file", cleaned["received"], len(good))
     e.used[id] = m
-    return R(f"Imported {name}", f"{len(good):,} {timeframe} bars from {m['first'][:10]} to {m['last'][:10]}, quality {m['quality']['grade']}.", notes=m["quality"]["notes"], facts={"id": id, "bars": len(good)})
+    return R(f"Imported {name}", f"{len(good):,} {BARS.get(timeframe, timeframe)} bars from {m['first'][:10]} to {m['last'][:10]}, quality {m['quality']['grade']}.", notes=m["quality"]["notes"], facts={"id": id, "bars": len(good)})
 
 
 @tool("market", "Check the quality", "Says what is missing or odd in a dataset, and where it came from.", DATA, log=False)
 def check_quality(e: Engine, dataset):
     m, b = e.bars(dataset); q = m["quality"]
-    r = R(f"Quality of {m['symbol']}", f"The {m['timeframe']} prices of {m['symbol']} from {m['provider']} are {q['grade']}. " + (" ".join(q["notes"]) or "I found nothing wrong."), facts={"grade": q["grade"], "notes": q["notes"], "gaps": q["gaps"][:10]})
+    r = R(f"Quality of {m['symbol']}", f"The {BARS.get(m['timeframe'], m['timeframe'])} prices of {m['symbol']} from {m['provider']} are {q['grade']}. " + (" ".join(q["notes"]) or "I found nothing wrong."), facts={"grade": q["grade"], "notes": q["notes"], "gaps": q["gaps"][:10]})
     r.numbers(("Bars", m["rows"], "whole"), ("Gaps", q["gap_count"], "whole"), ("Repeated", q["duplicates"], "whole"), ("Left out", q["empty"] + q["impossible"], "whole"))
     if q["gaps"]: r.table("Gaps", [{"after": g["after"], "before": g["before"], "working days": g["working_days"]} for g in q["gaps"]])
     r.notes.append("Holidays that no other saved dataset shows can look like gaps, because there is no official calendar here.")
@@ -326,7 +329,7 @@ def check_quality(e: Engine, dataset):
 
 @tool("explorer", "Look at the bars", "Shows the prices themselves and a summary of the returns.", DATA, START, END, P("rows", "whole", "Rows", 60, (1, 1000)), log=False)
 def show_data(e: Engine, dataset, rows, start=None, end=None):
-    m, b = e.bars(dataset, start, end); r = R(f"{m['symbol']}, {m['timeframe']} bars")
+    m, b = e.bars(dataset, start, end); r = R(f"{m['symbol']}, {BARS.get(m['timeframe'], m['timeframe'])} bars")
     change = b["close"].pct_change()
     r.summary = f"{len(b):,} bars. The close went from {num(b['close'].iloc[0])} to {num(b['close'].iloc[-1])} {m['currency']}, between {num(b['low'].min())} and {num(b['high'].max())}."
     r.facts = {"bars": len(b), "first_close": b["close"].iloc[0], "last_close": b["close"].iloc[-1], "low": b["low"].min(), "high": b["high"].max(), "change": b["close"].iloc[-1] / b["close"].iloc[0] - 1}
@@ -406,7 +409,7 @@ def chart(e: Engine, dataset, kind, volume, log_scale, indicators="", start=None
             if column == "histogram": traces.append({**ch.bars(ch.thin(x).index, ch.thin(x), title, ch.SOFT + "90", row), "showlegend": False}); continue
             if name == "regression" and column != "line": continue
             band = name in ("bollinger", "donchian") and column != "middle"
-            traces.append(ch.line(x, title, (i if own else color), row, "dot" if band else None, width=1.6, legend=not band))
+            traces.append(ch.line(x, title, (i + 2 if own else color), row, "dot" if band else None, width=1.6, legend=not band and (not own or len(lines.columns) > 1)))
             if not own and not (name in ("bollinger", "donchian")): color += 1
         if name in ("bollinger", "donchian"):
             for t in traces[-3:]: t["line"]["color"] = ch.COLORS[color % 6]
@@ -419,7 +422,7 @@ def chart(e: Engine, dataset, kind, volume, log_scale, indicators="", start=None
     if latest:
         items = [(k if not isinstance(v, dict) else f"{k} {c.replace('_', ' ')}", x, "number") for k, v in latest.items() for c, x in (v.items() if isinstance(v, dict) else [("", v)])]
         r.numbers(("Close", b["close"].iloc[-1], "number"), *items[:11])
-    r.summary = f"{len(part):,} {m['timeframe']} bars of {m['symbol']} from {str(part.index[0])[:10]} to {str(part.index[-1])[:10]}, adjusted for {m['adjustment']}." + ("".join(f" {k} is {num(v)}." for k, v in latest.items() if not isinstance(v, dict)) if latest else "")
+    r.summary = f"{len(part):,} {BARS.get(m['timeframe'], m['timeframe'])} bars of {m['symbol']} from {str(part.index[0])[:10]} to {str(part.index[-1])[:10]}, adjusted for {m['adjustment']}." + ("".join(f" {k} is {num(v)}." for k, v in latest.items() if not isinstance(v, dict)) if latest else "")
     r.facts = {"symbol": m["symbol"], "last_close": b["close"].iloc[-1], "last_date": b.index[-1], "latest": latest}
     return r
 
@@ -552,7 +555,7 @@ def arima(e: Engine, dataset, ahead, p=None, d=None, q=None):
     band = [{**ch.line(s(f["high"]), "95% band", 1, width=0, legend=False)}, {**ch.line(s(f["low"]), "95% band", 1, width=0), "fill": "tonexty", "fillcolor": ch.COLORS[1] + "30"}]
     r.chart(ch.figure([ch.line(x.tail(250), m["symbol"], 0), *band, ch.line(s(f["forecast"]), "Forecast", 1, dash="dash")], f"Price ({m['currency']})", daily=daily(m), basis="Forecast from a model"))
     r.notes.append(f"{'The order was chosen by AIC from ' + str(f['tried']) + ' models on the first 80%. ' if not order else ''}Up to 1,500 of the newest bars are used, on log prices.")
-    return r.table("Parameters", [{"parameter": k, "value": v} for k, v in f["parameters"].items()])
+    return r.table("Parameters", [{"parameter": {"x1": "drift", "const": "mean", "sigma2": "variance of the errors"}.get(k, k), "value": v} for k, v in f["parameters"].items()])
 
 
 @tool("statistics", "GARCH volatility", "Fits a model of how calm and wild periods cluster, and forecasts volatility.", DATA, P("kind", "choice", "Model", "GARCH", ("GARCH", "GJR", "EGARCH")), P("errors", "choice", "Errors", "t", ("t", "normal", "skewt")), P("ahead", "whole", "Bars ahead", 20, (1, 250)), START, END)
@@ -913,7 +916,7 @@ def volatility_surface(e: Engine, symbol, rate, dividend):
 
 # Knowledge -------------------------------------------------------------------------------------------------------------------------
 
-@tool("overview", "Look something up", "QUANT's reference notes on finance, statistics and trading.", P("topic", "text", "Topic", must=True), log=False)
+@tool("overview", "Look something up", "QUANT's reference notes on finance, statistics and trading.", P("topic", "text", "Topic", must=True, help="cointegration, Sharpe ratio, implied volatility"), log=False)
 def explain(e: Engine, topic):
     notes = knowledge.look_up(topic)
     if not notes: raise Problem(f'I have no note on "{topic[:60]}".')

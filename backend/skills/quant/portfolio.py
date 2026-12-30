@@ -61,6 +61,9 @@ def optimise(mean: np.ndarray, cov: np.ndarray, goal: str, rate: float = 0.0, ta
         return found.x / found.x.sum()
     aim = {"min_variance": lambda w: w @ cov @ w * 10, "max_sharpe": lambda w: -(w @ mean - rate) / risk(w)}[goal]
     tries = [np.full(k, 1 / k)] + ([np.eye(k)[i] * 0.7 + 0.3 / k for i in range(k)] if goal == "max_sharpe" else [])
+    if target is not None:  # a start that already gives this return: a mix of the best and the worst asset
+        hi, lo = int(np.argmax(mean)), int(np.argmin(mean)); share = (target - mean[lo]) / max(mean[hi] - mean[lo], 1e-12)
+        tries.append(np.eye(k)[hi] * share + np.eye(k)[lo] * (1 - share))
     found = [minimize(aim, w, bounds=[(0, most)] * k, constraints=limits, method="SLSQP", options={"maxiter": 500, "ftol": 1e-12}) for w in tries]
     good = [f for f in found if f.success]
     if not good: raise ValueError("No portfolio fits these limits.")
