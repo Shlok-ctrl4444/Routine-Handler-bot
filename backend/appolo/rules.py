@@ -180,6 +180,7 @@ def _create(text: str, explicit: bool) -> dict:
     text = FILLER.sub("", text).strip(" .!,;")
     text = re.sub(r",? (?:but )?(?:i'?d|i would|i'll|i) (?:have to|need to|should|must) (?:double[- ]?)?check(?: (?:it|that|again))?$", "", text, flags=re.I)
     text = re.sub(r",? or (?:else\b.*|(?:my )?\w+(?:'ll| will| is going to) (?:kill|be|get|go|have|fail|shout|yell|scold|explode|lose|miss)\b.*)$", "", text, flags=re.I)  # "or sir will kill me"
+    text = re.sub(r"^(?:i(?:'ve| have) )?been thinking (?:that )?(?:i should|i could|i might|about|of) ", lambda m: "I want to " if " i " in m[0].lower()[8:] else m[0], text, flags=re.I)
     text = LEAD.sub("", re.sub(r"^(?:that|the fact that)\s+", "", text, flags=re.I))
     if listed := _listed(text):
         return understanding("create", SURE, listed)
