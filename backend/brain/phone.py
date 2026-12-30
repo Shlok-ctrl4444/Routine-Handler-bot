@@ -81,7 +81,8 @@ def pick(message: str, items: list[str], tasks: list[str], previous: str = "", t
         what = re.sub(r"\b(?:for )?(?:today|just now|already|now)$", "", m[1]).strip()
         if not question and (named or not re.match(r"(?:it|that|not|n't|a lot|nothing|well)\b", what, re.I)):
             verb = re.match(r"i(?:'ve| have)? (?:just )?(sent|paid|submitted)", s, re.I)
-            return f"done {_name(named if named and not re.search(r',|\band\b', what) else what)}" if named or not verb else "chat"
+            one = named and not re.search(r",|\band\b", what)
+            return f"done {_name(named if one else what)}" if named or not verb else "chat"
         if not question and re.match(r"(?:it|that)\b", what, re.I) and about:
             return f"done {about}"
     if named and not question and (re.fullmatch(r".{2,40}\b(?:done|finished|completed)", low) or named in tasks and re.match(
