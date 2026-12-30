@@ -33,9 +33,9 @@ class LocalModel:
                 if not file.exists():
                     raise ModelError(f"Missing {file}. See the README for where to get it.")
             # Settings from phase 1: processor only, 4 threads, thinking off.
-            # Two slots, so picking an action and chatting each keep their own prompt ready.
+            # Three slots, so picking an action, chatting and APPOLO's reading each keep their own prompt ready.
             self.process = subprocess.Popen(
-                [str(SERVER), "-m", str(MODEL), "-c", "8192", "-np", "2", "-t", "4", "-ngl", "0", "--device", "none",
+                [str(SERVER), "-m", str(MODEL), "-c", "12288", "-np", "3", "-t", "4", "-ngl", "0", "--device", "none",
                  "--host", "127.0.0.1", "--port", str(self.port), "--reasoning-budget", "0", "--jinja", *LOW_MEMORY],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(240):
@@ -65,9 +65,9 @@ class LocalModel:
         except httpx.HTTPError as error:
             raise ModelError("The model server is not answering.") from error
 
-    async def complete(self, messages: list[dict], grammar: str, max_tokens: int) -> str:
+    async def complete(self, messages: list[dict], grammar: str, max_tokens: int, slot: int = 1) -> str:
         """A short answer in a fixed format, used for picking actions."""
-        body = {"messages": messages, "max_tokens": max_tokens, "temperature": 0, "grammar": grammar, "id_slot": 1,
+        body = {"messages": messages, "max_tokens": max_tokens, "temperature": 0, "grammar": grammar, "id_slot": slot,
                 "chat_template_kwargs": {"enable_thinking": False}}
         try:
             response = await self.http.post("/v1/chat/completions", json=body)
@@ -76,6 +76,10 @@ class LocalModel:
             return response.json()["choices"][0]["message"]["content"]
         except httpx.HTTPError as error:
             raise ModelError("The model server is not answering.") from error
+
+    async def extract(self, messages: list[dict], grammar: str, max_tokens: int) -> str:
+        """The same for APPOLO, with its own slot so that Kronos's prompts stay ready."""
+        return await self.complete(messages, grammar, max_tokens, slot=2)
 
     async def close(self):
         await self.http.aclose()

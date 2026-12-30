@@ -157,6 +157,21 @@ class Cloud:
         except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):  # never logged or chained: a request holds the key
             raise CloudError(f"I couldn't reach {NAME}.") from None
 
+    async def structured(self, messages: list[dict], name: str, schema: dict) -> str:
+        """JSON that follows a schema, for APPOLO's understanding step. Raises CloudError; the caller has another way to understand."""
+        if time.monotonic() < self.wait_until:
+            raise CloudError(self.problem)
+        try:
+            response = await self.http.post(f"{URL}/chat/completions", headers={"Authorization": f"Bearer {self.key}"},
+                                            json={"model": MODEL, "messages": messages, "temperature": 0, "reasoning_effort": "low", "include_reasoning": False, "max_completion_tokens": 1800,
+                                                  "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}}})
+            if response.status_code != 200:
+                self.problem = self._explain(response)
+                raise CloudError(self.problem)
+            return response.json()["choices"][0]["message"]["content"] or ""
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):  # never logged or chained: a request holds the key
+            raise CloudError(f"I couldn't reach {NAME}.") from None
+
     def _explain(self, response: httpx.Response) -> str:
         status = response.status_code
         if status in (401, 403):
