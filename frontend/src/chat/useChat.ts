@@ -1,28 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CalendarChange, CloudChange, RoutineChange, RoutineState, VoiceChange } from '../routine/types';
 import { popUp } from '../routine/PopUps';
+import type { AppoloState, MemoryChange, MemoryDetails } from '../appolo/types';
+import type { Who } from '../avatar/scene';
 import { phone, PhoneSocket } from '../phone/phone';
 import { Player } from '../voice/player';
 
-export type Message = { id: number; role: 'user' | 'assistant'; content: string; stopped: boolean; source: 'routine' | 'local' | 'cloud' | null };
+export type Message = { id: number; role: 'user' | 'assistant'; content: string; stopped: boolean; source: 'routine' | 'rules' | 'local' | 'cloud' | null };
+
+/** What is going on. The middle three are APPOLO's steps. */
+export type Step = 'idle' | 'thinking' | 'extracting' | 'saving' | 'retrieving' | 'speaking';
 
 type ServerMessage =
-  | { type: 'history'; messages: Message[]; voice: boolean }
-  | { type: 'message'; message: Message }
+  | { type: 'history'; who: Who; messages: Message[]; voice: boolean }
+  | { type: 'companion' | 'voice'; who: Who }
+  | ({ type: 'appolo' } & AppoloState)
+  | ({ type: 'memory' } & MemoryDetails)
+  | { type: 'message'; who: Who; message: Message }
   | { type: 'alert'; message: Message; aloud: boolean }
-  | { type: 'state'; state: 'idle' | 'thinking' | 'speaking' }
+  | { type: 'state'; state: Step }
   | { type: 'token'; text: string }
-  | { type: 'done'; message: Message | null }
+  | { type: 'done'; who: Who; message: Message | null }
   | ({ type: 'routine' } & RoutineState)
   | { type: 'error'; text: string };
 
-type ClientMessage = { type: 'text'; text: string } | { type: 'stop' } | { type: 'new' } | RoutineChange | CalendarChange | CloudChange | VoiceChange | ArrayBuffer;
+type ClientMessage = { type: 'text'; text: string } | { type: 'stop' } | { type: 'new' } | RoutineChange | CalendarChange | CloudChange | VoiceChange | { type: 'companion'; who: Who } | MemoryChange | ArrayBuffer;
 
 /** Keeps one WebSocket open to the backend, reconnecting when it drops. */
 export function useChat() {
-  const [messages, setMessages] = useState<Message[]>([]);
+  /** Each companion has a conversation of his own. */
+  const [chats, setChats] = useState<Record<Who, Message[]>>({ kronos: [], appolo: [] });
+  const [who, setWho] = useState<Who>('kronos');
+  const onStage = useRef<Who>('kronos');
+  const [appolo, setAppolo] = useState<AppoloState | null>(null);
+  const [details, setDetails] = useState<MemoryDetails | null>(null);
   const [partial, setPartial] = useState('');
-  const [state, setState] = useState<'idle' | 'thinking' | 'speaking'>('idle');
+  const [state, setState] = useState<Step>('idle');
   const [player, setPlayer] = useState<Player | null>(null);
   const [playing, setPlaying] = useState(false);
   /** While the microphone is open, a reminder is shown but not spoken over the user. */
@@ -39,10 +52,12 @@ export function useChat() {
   useEffect(() => {
     let closed = false;
     let retry = 0;
+    const show = (of: Who, change: (all: Message[]) => Message[]) => setChats((chats) => ({ ...chats, [of]: change(chats[of]) }));
     const connect = () => {
       const ws = phone ? new PhoneSocket() : new WebSocket(`ws://${location.host}/ws`);
       ws.binaryType = 'arraybuffer';
       socket.current = ws;
+      let settled = false; // whether this connection has said who is on the stage
       ws.onmessage = (event: { data: string | ArrayBuffer }) => {
         if (event.data instanceof ArrayBuffer) {
           speaker.current?.play(event.data);
@@ -51,18 +66,34 @@ export function useChat() {
         const m: ServerMessage = JSON.parse(event.data);
         switch (m.type) {
           case 'history':
-            setMessages(m.messages);
-            setBefore((id) => id ?? m.messages.at(-1)?.id ?? 0);
+            show(m.who, () => m.messages);
+            if (m.who === onStage.current) setBefore((id) => id ?? m.messages.at(-1)?.id ?? 0);
             setPartial('');
             setError('');
             setConnected(true);
+            // The connection was lost while APPOLO was here, so bring him back.
+            if (m.who === 'kronos' && onStage.current === 'appolo' && !settled) ws.send(JSON.stringify({ type: 'companion', who: 'appolo' }));
             if ((m.voice || phone) && !speaker.current) setPlayer((speaker.current = new Player(setPlaying)));
             break;
+          case 'companion':
+            onStage.current = m.who;
+            settled = true;
+            setWho(m.who);
+            break;
+          case 'voice':
+            speaker.current?.sound(m.who);
+            break;
+          case 'appolo':
+            setAppolo(m);
+            break;
+          case 'memory':
+            setDetails(m);
+            break;
           case 'message':
-            setMessages((all) => [...all, m.message]);
+            show(m.who, (all) => [...all, m.message]);
             break;
           case 'alert':
-            setMessages((all) => [...all, m.message]);
+            show('kronos', (all) => [...all, m.message]);
             setLastAlert(m.message.content);
             if (m.aloud) {
               if (!listening.current) speaker.current?.expect();
@@ -82,7 +113,7 @@ export function useChat() {
           case 'done':
             setPartial('');
             setState('idle');
-            if (m.message) setMessages((all) => [...all, m.message!]);
+            if (m.message) show(m.who, (all) => [...all, m.message!]);
             break;
           case 'error':
             setError(m.text);
@@ -111,8 +142,8 @@ export function useChat() {
   const send = useCallback((message: ClientMessage) => {
     if (socket.current?.readyState !== WebSocket.OPEN) return false;
     const sound = message instanceof ArrayBuffer;
-    if (sound || !['routine', 'calendar', 'cloud', 'sarvam'].includes(message.type)) speaker.current?.halt();
-    if (!sound && message.type === 'sarvam' && message.action === 'try') {
+    if (sound || !['routine', 'calendar', 'cloud', 'sarvam', 'memory'].includes(message.type)) speaker.current?.halt();
+    if (!sound && (message.type === 'sarvam' || message.type === 'memory') && message.action === 'try') {
       void speaker.current?.wake();
       speaker.current?.expect();
     }
@@ -121,5 +152,5 @@ export function useChat() {
     return true;
   }, []);
 
-  return { messages, before, listening, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send };
+  return { messages: chats[who], who, appolo, details, before, listening, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send };
 }

@@ -11,6 +11,7 @@ import { AvatarController } from '../../../avatar/avatar-controller.js';
 import { Reactor } from '../lock/reactor';
 import { phone } from '../phone/phone';
 import { moveRoom } from '../room/Room';
+import { Brain, type BrainState } from './brain';
 
 // This model is not in the repository. Without it the page shows the first character.
 const people = import.meta.glob<string>('../../../avatar/people/man.glb', { query: '?url', import: 'default', eager: true });
@@ -77,8 +78,10 @@ function backdrop() {
   return map;
 }
 
-/** Draws the reactor inside `host`, and Kronos on it once it is open. */
-export async function createScene(host: HTMLElement, locked: boolean) {
+export type Who = 'kronos' | 'appolo';
+
+/** Draws the reactor inside `host`, and Kronos or APPOLO on it once it is open. Each is loaded when he is first needed. */
+export async function createScene(host: HTMLElement, locked: boolean, first: Who = 'kronos') {
   await document.fonts.load('600 40px Rajdhani').catch(() => {}); // the scale is drawn with it
   const renderer = new THREE.WebGLRenderer();
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -127,7 +130,9 @@ export async function createScene(host: HTMLElement, locked: boolean) {
   reactor.open = locked ? 0 : 1;
   let model: THREE.Object3D | null = null;
   let avatar: AvatarController | null = null;
-  let state: 'idle' | 'listening' | 'thinking' = 'idle';
+  let brain: Brain | null = null;
+  let who = first;
+  let state: BrainState = 'idle';
   let sound: [AudioContext, AudioNode] | null = null;
   let closed = false;
 
@@ -181,6 +186,7 @@ export async function createScene(host: HTMLElement, locked: boolean) {
     orbit.dispose();
     composer.dispose();
     pmrem.dispose();
+    brain?.dispose();
     background.dispose();
     reactor.dispose();
     renderer.dispose();
@@ -189,14 +195,15 @@ export async function createScene(host: HTMLElement, locked: boolean) {
 
   let rise = 1;
   const draw = (seconds: number) => {
-    avatar?.update(seconds);
-    const voice = avatar && !shut ? avatar.level : 0;
+    if (who === 'kronos') avatar?.update(seconds);
+    brain?.update(seconds, who === 'appolo' && !shut);
+    const voice = shut ? 0 : ((who === 'appolo' ? brain : avatar)?.level ?? 0);
     voiceLight.intensity = 0.12 * voice;
     reactor.update(seconds, voice);
     bloom.strength = shut ? 0.26 + 0.2 * Math.min(1.5, reactor.drive) : 0.3;
     if (model) {
-      model.visible = !shut;
-      if (!shut) rise = Math.min(1, rise + seconds / 0.9);
+      model.visible = !shut && who === 'kronos';
+      if (model.visible) rise = Math.min(1, rise + seconds / 0.9);
       const k = 1 - (1 - rise) ** 3;
       model.scale.setScalar(0.4 + 0.6 * k);
       model.position.y = -0.1 * (1 - k);
@@ -207,15 +214,32 @@ export async function createScene(host: HTMLElement, locked: boolean) {
   host.append(renderer.domElement);
   resize.observe(host);
 
-  const arrived = new GLTFLoader().loadAsync(modelUrl).then((g) => {
-    if (closed) return;
-    model = g.scene;
-    model.visible = !shut;
-    scene.add(model);
-    avatar = new AvatarController(model);
-    avatar.setState(state);
-    if (sound) avatar.connect(...sound);
-  });
+  const loadKronos = () =>
+    new GLTFLoader().loadAsync(modelUrl).then((g) => {
+      if (closed) return;
+      model = g.scene;
+      model.visible = !shut && who === 'kronos';
+      scene.add(model);
+      avatar = new AvatarController(model);
+      avatar.setState(kronosState(state));
+      if (sound) avatar.connect(...sound);
+    });
+  const loadAppolo = () =>
+    Brain.load().then((b) => {
+      if (closed) return b.dispose();
+      brain = b;
+      brain.setState(state);
+      if (sound) brain.connect(...sound);
+      scene.add(brain.root);
+    });
+  const coming: Partial<Record<Who, Promise<void>>> = {};
+  /** Loads him once. A failed try can be repeated. */
+  const need = (name: Who) =>
+    (coming[name] ??= (name === 'kronos' ? loadKronos() : loadAppolo()).catch((error: unknown) => {
+      delete coming[name];
+      throw error;
+    }));
+  const arrived = need(who);
 
   let last = performance.now();
   let frames = 0;
@@ -237,7 +261,7 @@ export async function createScene(host: HTMLElement, locked: boolean) {
     if (now - last < FRAME_MS - 4 || !host.clientWidth) return;
     if (!shut) orbit.update();
     draw(Math.min((now - last) / 1000, 0.1));
-    moveRoom(shut ? Math.min(1, reactor.drive) : (avatar?.level ?? 0));
+    moveRoom(shut ? Math.min(1, reactor.drive) : ((who === 'appolo' ? brain : avatar)?.level ?? 0));
     if (phone) keepUp(now - last);
     last = now;
   });
@@ -245,19 +269,28 @@ export async function createScene(host: HTMLElement, locked: boolean) {
   const caster = new THREE.Raycaster();
   return {
     reactor,
-    /** Resolves when Kronos himself is ready. */
+    /** Resolves when the one who was asked for first is ready. */
     arrived,
-    setState(next: typeof state) {
+    /** Brings Kronos or APPOLO. Resolves when he is loaded. */
+    setCompanion(next: Who) {
+      if (next !== who && next === 'kronos') rise = 0;
+      who = next;
+      return need(next);
+    },
+    setState(next: BrainState) {
       state = next;
-      avatar?.setState(next);
+      avatar?.setState(kronosState(next));
+      brain?.setState(next);
     },
     connect(context: AudioContext, node: AudioNode) {
       sound = [context, node];
       avatar?.connect(context, node);
+      brain?.connect(context, node);
     },
     disconnect() {
       sound = null;
       avatar?.disconnect();
+      brain?.disconnect();
     },
     /** Makes room for the PIN's keys. */
     setTyping(on: boolean) {
@@ -283,4 +316,6 @@ export async function createScene(host: HTMLElement, locked: boolean) {
     dispose,
   };
 }
+const kronosState = (state: BrainState) => (state === 'listening' || state === 'thinking' ? state : 'idle');
+
 export type Scene = Awaited<ReturnType<typeof createScene>>;

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../avatar/Avatar';
-import type { Scene } from '../avatar/scene';
+import type { Scene, Who } from '../avatar/scene';
+import { Greeting } from '../appolo/Greeting';
+import { MemoryPage } from '../appolo/MemoryPage';
 import type { Kind } from '../lock/code';
 import { Lock, useLockWhenAway } from '../lock/Lock';
 import { phone, useEars, usePhone } from '../phone/phone';
@@ -16,15 +18,17 @@ import { Welcome } from './Welcome';
 
 /** The same as the flash's time to its peak in style.css. */
 const FLASH_MS = 1000;
+const NAMES: Record<Who, string> = { kronos: 'Kronos', appolo: 'APPOLO' };
+const STEPS = { thinking: 'Thinking', extracting: 'Understanding', saving: 'Saving', retrieving: 'Looking it up' };
 
 export function Chat() {
-  const { messages, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
-  const [page, setPage] = useState<'chat' | 'routine' | 'phone'>('chat');
+  const { messages, who, appolo, details, listening: micOpen, lastAlert, setLastAlert, routine, partial, state, playing, player, connected, error, setError, send } = useChat();
+  const [page, setPage] = useState<'chat' | 'routine' | 'memories' | 'phone'>('chat');
   const [holding, setListening] = useState(false);
   const ears = useEars();
   const listening = holding || ears.state === 'listening';
   const setUp = missing(usePhone());
-  const thinking = state === 'thinking';
+  const thinking = state !== 'idle' && state !== 'speaking';
   const busy = state !== 'idle' || playing;
   const [draft, setDraft] = useState('');
   const [scene, setScene] = useState<Scene | null>(null);
@@ -62,8 +66,16 @@ export function Chat() {
 
   // On the chat page the reminder is already in the conversation.
   useEffect(() => {
-    if (page === 'chat') setLastAlert('');
-  }, [page, lastAlert, setLastAlert]);
+    if (page === 'chat' && who === 'kronos') setLastAlert('');
+  }, [page, who, lastAlert, setLastAlert]);
+
+  // "Hey Appolo" can change who is here, so the page follows.
+  useEffect(() => setPage((page) => (page === (who === 'appolo' ? 'routine' : 'memories') ? 'chat' : page)), [who]);
+  const bring = (next: Who) => {
+    if (next === who || !send({ type: 'companion', who: next })) return;
+    setDraft('');
+    follow.current = true;
+  };
 
   const say = (text: string) => {
     if (!text || thinking || !send({ type: 'text', text })) return false;
@@ -90,11 +102,11 @@ export function Chat() {
     : listening
       ? 'Listening'
       : thinking && !partial
-        ? 'Thinking'
+        ? STEPS[state]
         : playing
           ? 'Speaking'
-          : cloud?.on
-            ? `${cloud.name} cloud`
+          : (who === 'appolo' ? appolo?.cloud && appolo.connected : cloud?.on)
+            ? `${cloud?.name ?? 'Groq'} cloud`
             : phone
               ? 'On this phone'
               : 'On this computer';
@@ -104,15 +116,21 @@ export function Chat() {
   const typed = !listening && !!draft.trim();
 
   return (
-    <div className={`app on-${page}${empty ? ' fresh' : ''}${locked ? ' locked' : ''}`}>
+    <div className={`app on-${page}${empty ? ' fresh' : ''}${locked ? ' locked' : ''} with-${who}`}>
       <Room />
-      <Avatar state={listening ? 'listening' : thinking && !partial ? 'thinking' : 'idle'} player={player} locked={locked} onScene={setScene} />
+      <Avatar who={who} state={listening ? 'listening' : thinking && !partial ? state : error && who === 'appolo' ? 'error' : 'idle'} player={player} locked={locked} onScene={setScene} />
       {locked && <Lock key={setup} scene={scene} setup={setup} onSetup={setSetup} onOpen={open} />}
       <div className={lock === 'opening' ? 'flash on' : 'flash'} />
       <main inert={locked}>
         <header>
           <div>
-            <h1>Kronos</h1>
+            <h1 className="who">
+              {(['kronos', 'appolo'] as const).map((name) => (
+                <button key={name} aria-pressed={who === name} disabled={!connected} onClick={() => bring(name)}>
+                  {NAMES[name]}
+                </button>
+              ))}
+            </h1>
             <p className={listening || playing || thinking ? 'mood live' : connected ? 'mood' : 'mood off'}>{mood}</p>
           </div>
           {page === 'chat' && (
@@ -126,10 +144,17 @@ export function Chat() {
             <Icon name="chat" />
             Chat
           </button>
-          <button aria-pressed={page === 'routine'} onClick={() => setPage('routine')}>
-            <Icon name="routine" />
-            My routine
-          </button>
+          {who === 'kronos' ? (
+            <button aria-pressed={page === 'routine'} onClick={() => setPage('routine')}>
+              <Icon name="routine" />
+              My routine
+            </button>
+          ) : (
+            <button aria-pressed={page === 'memories'} onClick={() => setPage('memories')}>
+              <Icon name="memories" />
+              Memories
+            </button>
+          )}
           {phone && (
             <button aria-pressed={page === 'phone'} onClick={() => setPage('phone')}>
               <Icon name="phone" />
@@ -139,6 +164,18 @@ export function Chat() {
         </nav>
         {page === 'phone' && <PhonePage />}
         {page === 'routine' && routine && <RoutinePage routine={routine} change={send} onLock={shut} />}
+        {page === 'memories' && appolo && (
+          <MemoryPage
+            appolo={appolo}
+            details={details}
+            change={send}
+            voices={!phone && !!player}
+            onKey={() => {
+              bring('kronos');
+              setPage('routine');
+            }}
+          />
+        )}
         <div
           className="log"
           hidden={page !== 'chat'}
@@ -148,7 +185,17 @@ export function Chat() {
           tabIndex={0}
           onScroll={({ currentTarget: el }) => (follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40)}
         >
-          {connected && empty && (
+          {connected && empty && who === 'appolo' && (
+            <Greeting
+              appolo={appolo}
+              ask={say}
+              fill={(text) => {
+                setDraft(text);
+                box.current?.focus();
+              }}
+            />
+          )}
+          {connected && empty && who === 'kronos' && (
             <Welcome
               routine={routine}
               ask={say}
@@ -161,24 +208,24 @@ export function Chat() {
           {messages.map((m) => (
             <div key={m.id} className={`message ${m.role}`}>
               {m.content}
-              {m.source === 'cloud' && <small>Answered by {routine?.cloud.name ?? 'the cloud'}</small>}
+              {m.source === 'cloud' && <small>{who === 'appolo' ? 'Understood by' : 'Answered by'} {routine?.cloud.name ?? 'the cloud'}</small>}
               {m.stopped && <small>Stopped</small>}
             </div>
           ))}
-          {thinking && <div className="message assistant">{partial || <span className="dots">Thinking</span>}</div>}
+          {thinking && <div className="message assistant">{partial || <span className="dots">{STEPS[state as keyof typeof STEPS]}</span>}</div>}
         </div>
         {page === 'chat' && setUp.length > 0 && (
           <button className="notice" onClick={() => setPage('phone')}>Finish setting up "Hey Kronos" ({setUp.length} left)</button>
         )}
-        {page === 'chat' && routine?.draft && !thinking && (
+        {page === 'chat' && who === 'kronos' && routine?.draft && !thinking && (
           <DraftCard draft={routine.draft} saved={routine.items} change={send} onEdit={() => setPage('routine')} />
         )}
-        {page === 'chat' && cloud?.on && cloud.problem && (
+        {page === 'chat' && (who === 'appolo' ? appolo?.cloud : cloud?.on) && cloud?.problem && (
           <p className="hint">
-            {cloud.problem} {phone ? 'Chat is off until it works again.' : 'The local model is answering.'}
+            {cloud.problem} {who === 'appolo' ? `I understand what I can on this ${phone ? 'phone' : 'computer'}.` : phone ? 'Chat is off until it works again.' : 'The local model is answering.'}
           </p>
         )}
-        {page !== 'chat' && lastAlert && <p role="alert">{lastAlert}</p>}
+        {(page !== 'chat' || who === 'appolo') && lastAlert && <p role="alert">{lastAlert}</p>}
         {player && !phone && <SoundPrompt player={player} />}
         <p className="status" role="status">
           {connected && error}

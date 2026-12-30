@@ -273,7 +273,7 @@ def test_a_past_plan_is_not_a_plan_any_more(appolo):
 def test_opposite_preferences_are_found_and_explained(appolo):
     say(appolo, "remember I love coffee", "remember I don't like coffee", "keep both", "remember I prefer working at night", "remember I prefer working in the morning")
     text = say(appolo, "Do I have any conflicting preferences?")
-    assert text.startswith("I found 2.") and "opposite things" in text and "opposite directions" in text
+    assert text.startswith("I found 2 contradictions.") and "opposite things" in text and "opposite directions" in text
     first = appolo.store.search(["coffee"], [])[0]
     assert "conflicts" in {link["kind"] for link in appolo.store.links(first["id"])}
 

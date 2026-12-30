@@ -85,6 +85,10 @@ class Chat:
                 if self.appolo.mind:
                     await self.send(type="memory", **self.appolo.mind.details(str(what.get("id")), datetime.now().astimezone()))
                 return
+            if what.get("action") == "try":
+                if self.usual and not self.busy:
+                    self.answer = asyncio.create_task(self.read_out("Hello, I'm Appolo. This is how I sound.", "appolo"))
+                return
             if text := self.appolo.change(what):
                 await self.send(type="error", text=text)
         except ValueError as error:
@@ -295,13 +299,13 @@ class Chat:
         if self.voice:
             self.answer = asyncio.create_task(self.read_out(message["content"]))
 
-    async def read_out(self, text: str):
+    async def read_out(self, text: str, who: str = "kronos"):
         cutter, sentences = Sentences(), asyncio.Queue()
         for sentence in [*cutter.add(text), *cutter.rest(), None]:
             sentences.put_nowait(sentence)
         await self.send(type="state", state="speaking")
         try:
-            await self.speak(sentences)
+            await self.speak(sentences, who)
         except asyncio.CancelledError:
             pass  # stopped by the user
         await self.send(type="state", state="idle")

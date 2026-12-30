@@ -1,0 +1,21 @@
+brain.glb (APPOLO) was made with avatar/source/make_brain.py from anatomy published for research, taken from the nilearn 0.14.1 package. It is an average of many
+people's brains and not a scan of one person.
+
+1. The cerebrum: the "fsaverage" surface of FreeSurfer, resampled by nilearn (fsaverage5).
+   Copyright (c) 2011 The General Hospital Corporation (Boston, MA) "MGH". All rights reserved.
+   Used and redistributed under the FreeSurfer Software License Agreement: https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense
+   Fischl B, Sereno MI, Tootell RB, Dale AM (1999). High-resolution intersubject averaging and a coordinate system for the cortical surface.
+   Human Brain Mapping 8(4), 272-284.
+
+2. The cerebellum and the brainstem: from the ICBM 152 nonlinear symmetric 2009a template.
+   Copyright (C) 1993-2009 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University.
+   Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted, provided that the
+   above copyright notice appear in all copies. The authors and McGill University make no representations about the suitability of this software for any
+   purpose. It is provided "as is" without express or implied warranty. The authors are not responsible for any data loss, equipment damage, property loss, or
+   injury to subjects or patients resulting from the use or misuse of this software package.
+   Fonov V, Evans AC, Botteron K, Almli CR, McKinstry RC, Collins DL (2011). Unbiased average age-appropriate atlases for pediatric studies.
+   NeuroImage 54(1), 313-327.
+
+3. nilearn. Copyright (c) The nilearn developers. All rights reserved. BSD 3-Clause License: https://github.com/nilearn/nilearn/blob/main/LICENSE
+
+This is a picture of a brain. It is not meant for medical use.

@@ -394,7 +394,7 @@ class Appolo:
             self.store.link(a["id"], b["id"], "conflicts", now)
         self.last = [pairs[0][0]["id"], pairs[0][1]["id"]]
         told = [f"{upper_first(say.told(a, now))}, but {say.told(b, now)}: {why}" for a, b, why in pairs[:3]]
-        return Answer(f"I found {len(pairs)}. " + ". ".join(told) + ". Tell me which one to forget, if one is out of date.")
+        return Answer(("I found one contradiction. " if len(pairs) == 1 else f"I found {len(pairs)} contradictions. ") + ". ".join(told) + ". Tell me which one to forget, if one is out of date.")
 
     # ---------------------------------------------------------------- Answers to APPOLO's own questions
 

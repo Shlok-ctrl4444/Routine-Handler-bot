@@ -27,6 +27,11 @@ main { position: relative; min-height: 0; width: 100%; max-width: 760px; margin:
 header { display: flex; justify-content: space-between; align-items: center; min-height: 48px; }
 h1, h2 { font-family: Rajdhani, sans-serif; font-weight: 600; margin: 0; text-wrap: balance; }
 h1 { font-size: 27px; line-height: 1.1; }
+.who { display: flex; align-items: baseline; gap: 14px; }
+.who button { min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--soft); opacity: 0.6; }
+.who button:hover { opacity: 1; }
+.who [aria-pressed='true'] { color: var(--text); opacity: 1; }
+.with-appolo { --accent: #8fb3ff; --on-accent: #071334; --voice: #b9ceff; --line: #8fb3ff33; }
 h2 { font-size: 22px; line-height: 1.25; }
 .mood { margin: 2px 0 0; display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.3; color: var(--soft); }
 .mood::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
@@ -40,7 +45,7 @@ nav [aria-pressed='true'] { color: var(--accent); }
 .log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px 2px; mask-image: linear-gradient(transparent, #000 20px calc(100% - 12px), transparent); }
 
 /* The lock: the reactor on the whole page, turned by dragging anywhere. */
-.app.locked, .locked.on-routine, .locked.on-phone, .app.fresh.locked { grid-template: minmax(0, 1fr) / minmax(0, 1fr) !important; }
+.app.locked, .locked.on-routine, .locked.on-memories, .locked.on-phone, .app.fresh.locked { grid-template: minmax(0, 1fr) / minmax(0, 1fr) !important; }
 .locked .avatar { grid-area: 1 / 1; mask-image: none !important; }
 .locked .avatar::after { display: none; }
 .locked main { visibility: hidden; position: absolute; }
@@ -146,6 +151,18 @@ ul.hint { list-style: disc; gap: 2px; }
 .draft li span:first-child { flex: 1 1 100px; font-weight: 600; }
 .draft .removed { color: var(--soft); text-decoration: line-through; }
 
+/* APPOLO's memories */
+.memories .chips button { min-width: 0; font-size: 14px; }
+.memories .chips [aria-pressed='true'] { background: #8fb3ff29; border-color: var(--accent); color: var(--accent); }
+.memories details { flex: none; padding: 4px 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
+.memories summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.routine .memory { display: grid; gap: 8px; border-top: 1px solid var(--line); }
+.memory.open { padding-bottom: 14px; }
+.memory .line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 0; border: 0; border-radius: 8px; background: none; text-align: left; }
+.memory .line small { flex: none; color: var(--soft); }
+.memory .line:active { transform: none; }
+.memory form input:first-child { flex-basis: 100%; }
+
 /* Two narrow columns: no room for the tabs' pictures beside the name. */
 @media (min-width: 761px) and (max-width: 1000px) { nav svg { display: none; } }
 @media (min-aspect-ratio: 8/5) {
@@ -157,7 +174,7 @@ ul.hint { list-style: disc; gap: 2px; }
   .gauge { display: none; }
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 38dvh minmax(0, 1fr); }
   .app.fresh.on-chat { grid-template-rows: 46dvh minmax(0, 1fr); }
-  .on-routine, .on-phone { grid-template-rows: 22dvh minmax(0, 1fr) !important; }
+  .on-routine, .on-memories, .on-phone { grid-template-rows: 22dvh minmax(0, 1fr) !important; }
   /* He fades into the room at the top, under the status bar, and at the bottom, behind the chat. */
   .avatar { mask-image: linear-gradient(transparent, #000 12% 74%, transparent); }
   .mood:not(.live) { color: var(--text); }
@@ -176,15 +193,15 @@ ul.hint { list-style: disc; gap: 2px; }
 /* The keyboard is open: the tabs make way, and he shrinks. */
 @media (max-width: 760px) and (max-height: 540px) {
   .app, .app.fresh.on-chat { grid-template-rows: 30dvh minmax(0, 1fr); }
-  .on-routine, .on-phone { grid-template-rows: 0 minmax(0, 1fr) !important; }
-  .on-routine header, .on-phone header, nav { display: none; }
+  .on-routine, .on-memories, .on-phone { grid-template-rows: 0 minmax(0, 1fr) !important; }
+  .on-routine header, .on-memories header, .on-phone header, nav { display: none; }
   main { padding-bottom: 10px; }
-  .on-routine main, .on-phone main { margin-top: 0; }
+  .on-routine main, .on-memories main, .on-phone main { margin-top: 0; }
   .welcome { margin-top: 0; }
 }
 
 /* In the Android app */
-.phone .on-routine .composer, .phone .on-phone .composer { display: none; }
+.phone .on-routine .composer, .phone .on-memories .composer, .phone .on-phone .composer { display: none; }
 
 /* What comes up over other apps */
 .popup { position: relative; isolation: isolate; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; border-radius: 24px 24px 0 0; }
