@@ -692,3 +692,16 @@ def test_a_plural_is_the_same_word():
 def test_a_liking_nobody_said_is_not_kept():
     with pytest.raises(Refused):
         from_lines("keep fact | I | like | hot weather | none | none", "Wow it's hot outside")
+
+
+def test_the_file_postgres_needs_is_found_in_git(tmp_path, monkeypatch):
+    """PostgreSQL's package leaves out a DLL. It must be found when Kronos is started by a double click, without Git's inner folders in the path."""
+    programs, git = tmp_path / "pg", tmp_path / "Git"
+    programs.mkdir(), (git / "mingw64" / "bin").mkdir(parents=True)
+    monkeypatch.setenv("PATH", str(tmp_path)), monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    with pytest.raises(postgres.DatabaseError, match="Git for Windows"):
+        postgres.missing_piece(programs, windows=True)
+    (git / "mingw64" / "bin" / postgres.WINPTHREAD).touch()
+    assert postgres.missing_piece(programs, windows=True) == str(git / "mingw64" / "bin")
+    (programs / postgres.WINPTHREAD).touch()
+    assert postgres.missing_piece(programs, windows=True) == "" == postgres.missing_piece(git, windows=False)

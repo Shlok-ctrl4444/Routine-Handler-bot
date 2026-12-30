@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -25,6 +26,7 @@ WORDS = ["ALTER TABLE memories ADD COLUMN words TSVECTOR GENERATED ALWAYS AS (to
 SMALL = {"shared_buffers": "16MB", "max_connections": "8", "work_mem": "2MB", "maintenance_work_mem": "16MB", "max_wal_size": "64MB", "min_wal_size": "32MB", "wal_buffers": "1MB",
          "autovacuum_max_workers": "1", "autovacuum_naptime": "10min", "max_parallel_workers_per_gather": "0", "max_worker_processes": "2", "max_logical_replication_workers": "0",
          "jit": "off", "track_activities": "on", "wal_level": "minimal", "max_wal_senders": "0", "checkpoint_timeout": "15min", "io_method": "sync"}
+WINPTHREAD = "libwinpthread-1.dll"
 HIDDEN = {"creationflags": 0x08000000} if os.name == "nt" else {}  # no black window
 
 
@@ -40,6 +42,20 @@ def programs() -> Path | None:
     return Path(spec.submodule_search_locations[0]) / "pginstall18" / "bin" if spec and importlib.util.find_spec("psycopg") else None
 
 
+def missing_piece(bin: Path, windows=os.name == "nt") -> str:
+    """The folder with libwinpthread-1.dll, or "" when it isn't needed. The package's postgres.exe needs that file but doesn't bring it. Git for Windows has it,
+    so the server only started when Kronos was opened from a window that had Git's folders in its path."""
+    if not windows or (bin / WINPTHREAD).exists():
+        return ""
+    git = shutil.which("git")
+    roots = [Path(git).resolve().parents[1], Path(git).resolve().parents[2]] if git and len(Path(git).resolve().parents) > 2 else []
+    roots += [Path(os.environ[name], *rest) for name, *rest in (("ProgramFiles", "Git"), ("LOCALAPPDATA", "Programs", "Git"), ("ProgramFiles(x86)", "Git")) if name in os.environ]
+    for folder in [root / "mingw64" / "bin" for root in roots] + [Path(part) for part in os.environ.get("PATH", "").split(os.pathsep) if part]:
+        if (folder / WINPTHREAD).exists():
+            return str(folder)
+    raise DatabaseError(f"APPOLO's database needs {WINPTHREAD}, which comes with Git for Windows. Install it from https://git-scm.com/download/win and start Kronos again. Your memories are safe.")
+
+
 class Server:
     """Starts PostgreSQL with Kronos and stops it again, unless another copy of Kronos still uses it."""
 
@@ -48,9 +64,11 @@ class Server:
 
     def _run(self, program: str, *arguments, timeout: int = 90) -> subprocess.CompletedProcess:
         exe = programs() / (program + (".exe" if os.name == "nt" else ""))
+        extra = missing_piece(exe.parent)
+        path = os.environ.get("PATH", "") + (os.pathsep + extra if extra else "")
         # Its output goes to a file: the server it starts keeps a pipe open for ever.
         with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as out:
-            done = subprocess.run([str(exe), *arguments], stdin=subprocess.DEVNULL, stdout=out, stderr=out, timeout=timeout, env={**os.environ, "LC_ALL": "C", "PGPASSWORD": ""}, **HIDDEN)
+            done = subprocess.run([str(exe), *arguments], stdin=subprocess.DEVNULL, stdout=out, stderr=out, timeout=timeout, env={**os.environ, "PATH": path, "LC_ALL": "C", "PGPASSWORD": ""}, **HIDDEN)
             out.seek(0)
             done.stdout = out.read()
         return done
@@ -82,7 +100,6 @@ class Server:
         self.folder.parent.mkdir(parents=True, exist_ok=True)
         made = self.folder.with_name(self.folder.name + ".new")  # so a half-made one is never used
         if made.exists():
-            import shutil
             shutil.rmtree(made)
         file = Path(tempfile.mkdtemp()) / "password"
         try:
