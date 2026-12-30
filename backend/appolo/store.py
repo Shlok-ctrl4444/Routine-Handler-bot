@@ -210,8 +210,14 @@ class Memories:
         return {"id": row["id"], "role": role, "content": content, "stopped": False, "source": read_by}
 
     def turns(self, limit: int = 100) -> list[dict]:
-        rows = self.db.all("SELECT id, role, content, read_by AS source FROM turns ORDER BY id DESC LIMIT ?", limit)
+        seen = self.db.all("SELECT value FROM appolo WHERE name = 'turns_from'")
+        rows = self.db.all("SELECT id, role, content, read_by AS source FROM turns WHERE id > ? ORDER BY id DESC LIMIT ?", int(seen[0]["value"]) if seen else 0, limit)
         return [{**r, "stopped": False} for r in reversed(rows)]
+
+    def hide_turns(self):
+        """Starts a new conversation. The old one stays in the database."""
+        last = self.db.all("SELECT coalesce(max(id), 0) AS id FROM turns")[0]["id"]
+        self.db.run("INSERT INTO appolo VALUES ('turns_from', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", str(last))
 
     def clear_turns(self):
         self.db.run("DELETE FROM turns")
@@ -236,7 +242,7 @@ class Memories:
                         raise ValueError("The copy has unknown fields.")
                     names = list(row)
                     self.db.run(f"INSERT INTO {table} ({', '.join(names)}) VALUES ({', '.join('?' * len(names))})",
-                                *(json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v for v in row.values()))
+                                *(json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else bool(v) if k in ("negated", "uncertain") else v for k, v in row.items()))
             self.db.after_load()
 
 

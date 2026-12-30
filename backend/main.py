@@ -7,11 +7,13 @@ import os
 import sys
 import webbrowser
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, WebSocket
 from fastapi.staticfiles import StaticFiles
 
+from backend.appolo.companion import Companion
 from backend.brain.cloud import Cloud
 from backend.brain.model import ROOT, LocalModel
 from backend.chat import Chat, keep_calendar_fresh, keep_checking
@@ -27,10 +29,12 @@ PORT = int(os.environ.get("ASSISTANT_PORT", 8780))
 ORIGINS = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in (PORT, 5173)}
 
 
-def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None, sarvam: Sarvam | None = None) -> FastAPI:
+def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud | None = None, sarvam: Sarvam | None = None, appolo: Companion | None = None) -> FastAPI:
     data = Routine(store.db)
     skill, calendar = RoutineSkill(data, model), Calendar(data, calendar_http)
     cloud, sarvam = cloud or Cloud(data), sarvam or Sarvam(data)
+    if appolo:
+        appolo.cloud = appolo.readers.cloud = cloud
     pages: set[Chat] = set()
 
     @asynccontextmanager
@@ -49,6 +53,8 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
             await cloud.close()
             await sarvam.close()
             await model.close()
+            if appolo:
+                await asyncio.to_thread(appolo.close)
             store.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -61,7 +67,7 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
             await socket.close(1008)
             return
         await socket.accept()
-        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages, sarvam).run()
+        await Chat(socket, store, model, voice, skill, calendar, cloud, turn, pages, sarvam, appolo).run()
 
     page = ROOT / os.environ.get("ASSISTANT_PAGE", "frontend/dist")
     if page.exists():
@@ -71,11 +77,12 @@ def create_app(store: Store, model, voice=None, calendar_http=None, cloud: Cloud
 
 def main():
     url = f"http://127.0.0.1:{PORT}/"
-    store = Store(os.environ.get("ASSISTANT_DB", ROOT / "data/assistant.db"))
+    path = Path(os.environ.get("ASSISTANT_DB", ROOT / "data/assistant.db"))
+    store = Store(path)
     store.look_after()
+    model = LocalModel(port=PORT + 1, url=os.environ.get("ASSISTANT_MODEL_URL"))
     server = uvicorn.Server(uvicorn.Config(
-        create_app(store, LocalModel(port=PORT + 1, url=os.environ.get("ASSISTANT_MODEL_URL")),
-                   LocalVoice(ROOT / "models") if "--voice" in sys.argv else None),
+        create_app(store, model, LocalVoice(ROOT / "models") if "--voice" in sys.argv else None, appolo=Companion(path.parent, Routine(store.db), model=model)),
         host="127.0.0.1", port=PORT, log_level="warning"))
 
     async def run():

@@ -11,7 +11,7 @@ from backend.appolo.schema import CATEGORIES, Refused
 from backend.appolo.store import Memories
 from backend.appolo.verify import settle
 from backend.skills.routine import times
-from backend.appolo.words import AGAINST, joined, keys, topics, upper_first
+from backend.appolo.words import AGAINST, joined, keys, split, stem, topics, upper_first
 
 YES = re.compile(r"\W*(?:yes|yeah|yep|yup|sure|ok|okay|please do|do it|go ahead|correct|right|exactly|save it|keep it|remember it|definitely|of course|haan|update it|change it|replace it|yes please)\b", re.I)
 NO = re.compile(r"\W*(?:no|nope|nah|don'?t|do not|never ?mind|cancel|stop|leave it|forget it|not now|skip)\b", re.I)
@@ -19,7 +19,7 @@ BOTH = re.compile(r"\b(?:both|keep both|save both|separate(?:ly)?|also true|as w
 UNDO = re.compile(r"\W*(?:undo(?: (?:that|it|this))?|bring (?:it|that|them) back|restore (?:it|that|them)|put (?:it|that|them) back|un-?forget (?:it|that)|i didn'?t mean (?:that|to))\b", re.I)
 THINK = re.compile(r"\b(?:should i|could i|what can i|how can i|suggest|recommend|advise|advice|ideas?|why do i|why did i|compare|based on|summari[sz]e|help me)\b", re.I)
 FRESH = timedelta(minutes=10)  # how long a question to the user stays open
-ORDER = {"first": 1, "one": 1, "1": 1, "second": 2, "two": 2, "2": 2, "third": 3, "three": 3, "3": 3, "fourth": 4, "four": 4, "4": 4, "last": -1}
+ORDER = {"first": 1, "1": 1, "second": 2, "two": 2, "2": 2, "third": 3, "three": 3, "3": 3, "fourth": 4, "four": 4, "4": 4, "last": -1}
 
 
 def _plural(category: str, count: int) -> str:
@@ -435,12 +435,12 @@ class Appolo:
         if re.search(r"\b(?:all|both|every(?:thing)?)\b", low) and asked.then != "change":
             chosen = targets
         else:
-            number = next((ORDER[w] for w in re.findall(r"\w+", low) if w in ORDER), None) if len(low.split()) <= 5 else None
+            number = 1 if re.fullmatch(r"\W*(?:number |the )?one\W*", low) else next((ORDER[w] for w in re.findall(r"\w+", low) if w in ORDER), None) if len(low.split()) <= 5 else None
             if number and abs(number) <= len(targets):
                 chosen = [targets[number - 1 if number > 0 else -1]]
             else:
-                said = keys(message)
-                chosen = [m for m in targets if said and said <= keys(f"{m['content']} {say.when(m, now)}")]
+                said = {stem(w) for w in split(re.sub(r"\b(?:the|that|one|ones|i|my|it's|it|is|memory|about|for|with|from|please|forget|delete)\b", " ", low))}
+                chosen = [m for m in targets if said and said <= {stem(w) for w in split(f"{m['content']} {say.when(m, now)}".lower())}]
         if not chosen or len(chosen) > 1 and chosen != targets:
             return None
         return {"forget": self._remove, "done": self._finish}[asked.then](chosen, now) if asked.then != "change" else self._apply(chosen[0], asked.change, now)

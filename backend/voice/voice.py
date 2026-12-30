@@ -5,7 +5,8 @@ import threading
 SPEAKING_RATE = 24000  # samples per second sent to the page
 HEARING_RATE = 16000  # samples per second expected from the page
 MAX_SECONDS = 60
-VOICE = {"am_fenrir": 0.6, "am_michael": 0.4}  # a blend of Kokoro's voices; more am_michael sounds older
+# Blends of Kokoro's voices, and how fast they speak. One engine says them all, so APPOLO's need no more memory. For Kronos, more am_michael sounds older.
+VOICES = {"kronos": ({"am_fenrir": 0.6, "am_michael": 0.4}, 1.0), "appolo": ({"af_heart": 0.6, "bf_emma": 0.4}, 1.04), "appolo-low": ({"bm_george": 0.5, "am_puck": 0.5}, 1.04)}
 
 
 class Sentences:
@@ -53,16 +54,17 @@ class LocalVoice:
         give_back.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
         session.run = lambda names, inputs, options=None: run(names, inputs, options or give_back)
         self.kokoro = Kokoro.from_session(session, str(self.models / "voices-v1.0.bin"))
-        self.style = sum(share * self.kokoro.get_voice_style(name) for name, share in VOICE.items())
+        self.styles = {who: (sum(share * self.kokoro.get_voice_style(name) for name, share in blend.items()), speed) for who, (blend, speed) in VOICES.items()}
         self.speak("Ready.")  # the first run is slow, so do it before the user waits for it
         path, arch = get_model_for_language("en")
         self.moonshine = Transcriber(model_path=path, model_arch=arch)
 
-    def speak(self, text: str) -> bytes:
+    def speak(self, text: str, who: str = "kronos") -> bytes:
         """Returns 16-bit mono sound at SPEAKING_RATE."""
         import numpy as np
+        style, speed = self.styles[who]
         with self.speaking:
-            audio, _ = self.kokoro.create(text, voice=self.style)
+            audio, _ = self.kokoro.create(text, voice=style, speed=speed)
         return (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
 
     def hear(self, sound: bytes) -> str:

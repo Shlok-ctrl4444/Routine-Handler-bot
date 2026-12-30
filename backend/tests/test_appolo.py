@@ -500,3 +500,144 @@ def test_postgres_comes_back_after_losing_the_connection(server):
         pass
     assert store.many() == []
     store.db.close()
+
+
+# ---------------------------------------------------------------- Beside Kronos, on one page
+
+from fastapi.testclient import TestClient
+
+from backend.appolo import manage
+from backend.appolo.companion import Companion
+from backend.appolo.names import addressed
+from backend.main import create_app
+from backend.memory.store import Store
+from backend.skills.routine.data import Routine
+from backend.tests.test_chat import PAGE, FakeModel, until
+
+
+class TwoVoices:
+    def load(self): pass
+    def speak(self, text, who="kronos"): return f"{who}:{text}".encode()
+    def hear(self, sound): return sound.decode()
+
+
+def app(tmp_path, voice=None, open_database=None):
+    store = Store(tmp_path / "chat.db")
+    companion = Companion(tmp_path, Routine(store.db), open_database=open_database or (lambda: Sqlite(tmp_path / "appolo.db")))
+    return TestClient(create_app(store, FakeModel(), voice, appolo=companion))
+
+
+def test_both_companions_keep_their_own_conversation(tmp_path):
+    with app(tmp_path) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        assert until(ws, "appolo")["open"] is False
+        ws.send_json({"type": "text", "text": "tell me a story"})
+        assert until(ws, "done")["who"] == "kronos"
+        ws.send_json({"type": "text", "text": "Hey Appolo, remember that I love tea"})
+        assert until(ws, "companion")["who"] == "appolo"
+        states = [until(ws, "state")["state"] for _ in range(3)]
+        assert states == ["thinking", "extracting", "saving"]
+        assert [m["content"] for m in until(ws, "appolo")["memories"]] == ["Loves tea"]
+        done = until(ws, "done")
+        assert done["who"] == "appolo" and done["message"]["content"] == "Got it. I'll remember that you love tea."
+        ws.send_json({"type": "text", "text": "Hey Kronos, tell me a joke"})
+        assert until(ws, "message") | {"message": None} == {"type": "message", "who": "kronos", "message": None}
+        assert until(ws, "done")["who"] == "kronos"
+    with app(tmp_path) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        kronos = until(ws, "history")["messages"]
+        assert [m["content"] for m in kronos][0] == "tell me a story" and not any("tea" in m["content"] for m in kronos)
+        ws.send_json({"type": "companion", "who": "appolo"})
+        assert [m["role"] for m in until(ws, "history", who="appolo")["messages"]] == ["user", "assistant"]
+        assert len(until(ws, "appolo")["memories"]) == 1
+        ws.send_json({"type": "new"})
+        assert until(ws, "history", who="appolo")["messages"] == []
+        ws.send_json({"type": "text", "text": "do I like tea?"})
+        assert until(ws, "done")["message"]["content"] == "Yes. You love tea."
+
+
+def test_each_speaks_with_his_own_voice(tmp_path):
+    with app(tmp_path, TwoVoices()) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        for said, who in ((b"hey appolo remember that I love tea", "appolo"), (b"hey kronos hello there", "kronos")):
+            ws.send_bytes(said)
+            heard = []
+            while not (sound := ws.receive()).get("bytes"):
+                heard.append(json.loads(sound["text"]))
+            assert [m["who"] for m in heard if m["type"] == "voice"] == [who]
+            while (frame := ws.receive()).get("bytes") or json.loads(frame["text"]) != {"type": "state", "state": "idle"}:
+                pass
+            assert sound["bytes"].startswith(who.encode() + b":")
+
+
+def test_kronos_works_when_the_memories_do_not_open(tmp_path):
+    def broken():
+        raise postgres.DatabaseError("No database today.")
+    with app(tmp_path, open_database=broken) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        ws.send_json({"type": "companion", "who": "appolo"})
+        assert "No database today." in until(ws, "appolo", open=False, problem="APPOLO's memories aren't open. No database today. Kronos still works.")["problem"]
+        ws.send_json({"type": "text", "text": "remember I love tea"})
+        assert "aren't open" in until(ws, "done")["message"]["content"]
+        ws.send_json({"type": "companion", "who": "kronos"})
+        ws.send_json({"type": "text", "text": "tell me a story"})
+        assert until(ws, "done")["message"]["content"].startswith("Reply")
+
+
+def test_changes_from_the_page(tmp_path):
+    with app(tmp_path) as c, c.websocket_connect("/ws", headers=PAGE) as ws:
+        ws.send_json({"type": "text", "text": "Appolo, remember that I love tea"})
+        until(ws, "done")
+        ws.send_json({"type": "memory", "action": "cloud", "on": "on"})
+        row = until(ws, "appolo", cloud=True)["memories"][0]
+        ws.send_json({"type": "memory", "action": "edit", "id": row["id"], "content": "Loves green tea", "category": "preference"})
+        assert until(ws, "appolo")["memories"][0]["text"] == "You love green tea"
+        ws.send_json({"type": "memory", "action": "details", "id": row["id"]})
+        assert until(ws, "memory")["versions"][0]["content"] == "Loves tea"
+        ws.send_json({"type": "memory", "action": "forget", "id": "nothing"})
+        assert "isn't there" in until(ws, "error")["text"]
+
+
+@pytest.mark.parametrize("said, who", [("Hey Appolo, hi", "appolo"), ("hey apollo what do I like", "appolo"), ("Hey a polo remember this", "appolo"), ("Appolo?", "appolo"), ("Hey Kronos, hi", "kronos"),
+                                       ("hey chronos what's next", "kronos"), ("Apollo 11 landed on the moon", None), ("hey, apples are great", None), ("I like Kronos", None), ("remember Apollo", None)])
+def test_names(said, who):
+    assert addressed(said)[0] == who
+
+
+def test_a_daily_copy_and_restoring_it(tmp_path):
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    for day in range(1, 10):
+        (folder / f"appolo-2020-01-0{day}.json").write_text("{}")
+    store = Store(tmp_path / "chat.db")
+
+    def companion():
+        return Companion(tmp_path, Routine(store.db), open_database=lambda: Sqlite(tmp_path / "appolo.db"))
+    first = companion()
+    assert asyncio.run(first.open())
+    say(first.mind, "remember that I love tea")
+    first.close()
+    second = companion()
+    asyncio.run(second.open())
+    copies = sorted(folder.glob("appolo-*.json"))
+    assert len(copies) == 7
+    say(second.mind, "forget that I love tea", "remember I hate coffee")
+    before = manage.restore(second.mind.store, copies[-1], tmp_path)
+    assert before.exists() and [m["content"] for m in second.mind.store.many()] == ["Loves tea"]
+    with pytest.raises(ValueError):
+        manage.restore(second.mind.store, copies[0], tmp_path)
+    assert [m["content"] for m in second.mind.store.many()] == ["Loves tea"]
+    second.close()
+    store.close()
+
+
+def test_moving_from_the_file_to_postgres(server, tmp_path):
+    old = Memories(Sqlite(tmp_path / "appolo.db"))
+    say(Appolo(old), "remember that I love tea", "remember my exam is on Friday", "actually my exam is on Tuesday")
+    old.db.close()
+    target = Postgres(**server, dbname=f"moved{os.getpid()}")
+    assert manage.move(tmp_path, target) == 2
+    assert not (tmp_path / "appolo.db").exists() and len(list(tmp_path.glob("appolo-moved-*.db"))) == 1
+    assert "Tuesday" in say(Appolo(Memories(target)), "when is my exam?", now=NOW)
+    target.close()
+
+
+def test_words_for_the_voice():
+    from backend.appolo.say import spoken
+    assert spoken("I'm APPOLO. Your laptop has 16GB RAM.") == "I'm Apollo. Your laptop has 16 gigabytes RAM."

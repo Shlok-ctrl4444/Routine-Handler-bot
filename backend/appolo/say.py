@@ -126,3 +126,11 @@ def stored(memories: list[dict], now: datetime) -> str:
 
 def choices(memories: list[dict], now: datetime) -> str:
     return joined([f"{n}, {told(m, now)}" for n, m in enumerate(memories, 1)], "or").replace(", or ", "; or ") if len(memories) == 2 else "; ".join(f"{n}, {told(m, now)}" for n, m in enumerate(memories, 1))
+
+
+def spoken(text: str) -> str:
+    """How a voice should read it. "Appolo" with two p's comes out wrong, and "16GB" as letters."""
+    text = re.sub(r"\bappolo\b", "Apollo", text, flags=re.I)
+    for short_, long_ in (("KB", "kilobytes"), ("MB", "megabytes"), ("GB", "gigabytes"), ("TB", "terabytes"), ("GHz", "gigahertz"), ("Hz", "hertz"), ("mAh", "milliamp hours")):
+        text = re.sub(rf"(?<=\d)\s?{short_}\b", f" {long_}", text)
+    return text

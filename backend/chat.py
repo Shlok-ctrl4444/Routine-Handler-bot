@@ -5,6 +5,9 @@ import logging
 import time
 from datetime import datetime
 
+from backend.appolo.companion import Companion
+from backend.appolo.names import addressed
+from backend.appolo.say import spoken
 from backend.brain.cloud import Cloud, CloudError
 from backend.brain.model import ModelError
 from backend.brain.prompt import Plain, build
@@ -31,7 +34,7 @@ class Chat:
     """One open page. Runs at most one answer at a time. socket has receive(), send_json() and send_bytes()."""
 
     def __init__(self, socket, store: Store, model, voice, skill: RoutineSkill, calendar: Calendar, cloud: Cloud,
-                 turn: asyncio.Lock, pages: set, sarvam: Sarvam):
+                 turn: asyncio.Lock, pages: set, sarvam: Sarvam, appolo: Companion | None = None):
         self.socket, self.store, self.model, self.voice, self.turn = socket, store, model, voice, turn
         self.skill, self.calendar, self.cloud, self.pages = skill, calendar, cloud, pages
         self.sarvam, self.usual = sarvam, voice  # usual speaks when Sarvam can't
@@ -39,6 +42,7 @@ class Chat:
         self.answer: asyncio.Task | None = None
         self.last_used = time.monotonic()
         self.able = ""  # what else this app can do, for the cloud model
+        self.appolo, self.who = appolo, "kronos"  # who is on the stage: "kronos" or "appolo"
 
     async def send(self, **message):
         try:
@@ -53,8 +57,67 @@ class Chat:
 
     async def show_history(self):
         self.conversation = self.store.current_conversation()
-        await self.send(type="history", messages=self.store.messages(self.conversation),
+        await self.send(type="history", who="kronos", messages=self.store.messages(self.conversation),
                         voice=self.voice is not None)
+
+    # ---- APPOLO
+    async def switch(self, who: str):
+        """Brings Kronos or APPOLO to the stage. Each keeps his own conversation."""
+        if not self.appolo or who not in ("kronos", "appolo"):
+            return
+        self.who = who
+        await self.send(type="companion", who=who)
+        if who == "appolo":
+            self.appolo.warm_up()
+            await self.appolo.open()
+            await self.send(type="history", who="appolo", messages=self.appolo.messages(), voice=self.voice is not None)
+            await self.show_memories(everywhere=False)
+
+    async def show_memories(self, everywhere: bool = True):
+        if self.appolo:
+            state = self.appolo.state()
+            for page in list(self.pages) if everywhere else [self]:
+                await page.send(type="appolo", **state)
+
+    async def change_memory(self, what: dict):
+        try:
+            if what.get("action") == "details":
+                if self.appolo.mind:
+                    await self.send(type="memory", **self.appolo.mind.details(str(what.get("id")), datetime.now().astimezone()))
+                return
+            if text := self.appolo.change(what):
+                await self.send(type="error", text=text)
+        except ValueError as error:
+            await self.send(type="error", text=str(error))
+        except Exception:
+            logging.exception("Changing a memory failed")
+            await self.send(type="error", text="That change didn't work. Reload the page and try again.")
+        await self.show_memories()
+
+    async def take(self, text: str):
+        """Saves what the user said and shows it. "Hey Appolo" brings APPOLO, and "Hey Kronos" brings Kronos back."""
+        called, rest = addressed(text) if self.appolo else (None, text)
+        if called and called != self.who:
+            await self.switch(called)
+            text = rest or text if called == "kronos" else text
+        self.said = text
+        await self.send(type="message", who=self.who, message=self.keep("user", text))
+
+    def keep(self, role: str, text: str, stopped: bool = False) -> dict:
+        if self.who == "appolo":
+            return self.appolo.say(role, text, self.source if role == "assistant" else None, stopped)
+        return self.store.add(self.conversation, role, text, stopped=stopped, source=self.source if role == "assistant" else None)
+
+    async def remember(self):
+        """APPOLO's answer. The page shows each step."""
+        async def step(name: str):
+            await self.send(type="state", state=name)
+        self.source = "rules"
+        answer = await self.appolo.answer(self.said, step)
+        self.source = answer.read_by
+        if answer.changed:
+            await self.show_memories()
+        yield answer.text
 
     async def change_calendar(self, what: dict):
         now, action = datetime.now(), what.get("action")
@@ -82,6 +145,7 @@ class Chat:
         except CloudError as error:
             await self.send(type="error", text=str(error))
         await self.show_routine()
+        await self.show_memories()
 
     async def change_voice(self, what: dict):
         try:
@@ -135,8 +199,11 @@ class Chat:
         async for piece in plainly(self.model.reply(build(history, now, self.skill.background(), about_day))):
             yield piece
 
-    async def sound(self, sentence: str):
-        """Sarvam's voice if it is on and working, else the usual one, which then says the whole sentence."""
+    async def sound(self, sentence: str, who: str = "kronos"):
+        """Sarvam's voice if it is on and working, else the usual one, which then says the whole sentence. APPOLO always has his own."""
+        if who == "appolo":
+            yield await asyncio.to_thread(self.usual.speak, spoken(sentence), self.appolo.voice)
+            return
         if self.sarvam.ready:
             problem = self.sarvam.problem
             try:
@@ -150,11 +217,13 @@ class Chat:
                     await self.show_routine()
         yield await asyncio.to_thread(self.usual.speak, sentence)
 
-    async def speak(self, sentences: asyncio.Queue):
+    async def speak(self, sentences: asyncio.Queue, who: str = "kronos"):
         """Sends each sentence as sound, in order, until it gets None."""
+        if self.appolo:
+            await self.send(type="voice", who=who)
         try:
             while (sentence := await sentences.get()) is not None:
-                async for sound in self.sound(sentence):
+                async for sound in self.sound(sentence, who):
                     try:
                         await self.socket.send_bytes(sound)
                     except (WebSocketDisconnect, RuntimeError):
@@ -172,7 +241,7 @@ class Chat:
             return "Listening didn't work. Try again, or type your message."
         if not text:
             return "I didn't catch any words. Hold the button while you speak."
-        await self.send(type="message", message=self.store.add(self.conversation, "user", text[:MAX_MESSAGE]))
+        await self.take(text[:MAX_MESSAGE])
 
     async def reply(self, sound: bytes | None = None):
         """Answers the newest message, or the spoken question in sound."""
@@ -184,15 +253,15 @@ class Chat:
             if not problem:
                 cutter, sentences = Sentences(), asyncio.Queue()
                 if self.voice:
-                    speaker = asyncio.create_task(self.speak(sentences))
+                    speaker = asyncio.create_task(self.speak(sentences, self.who))
                 async with self.turn:  # the model answers one page at a time
-                    async for piece in self.think(conversation):
+                    async for piece in self.remember() if self.who == "appolo" else self.think(conversation):
                         text += piece
                         await self.send(type="token", text=piece)
                         for sentence in cutter.add(piece):
                             sentences.put_nowait(sentence)
-                message, saved = self.store.add(conversation, "assistant", text, source=self.source), True
-                await self.send(type="done", message=message)
+                message, saved = self.keep("assistant", text), True
+                await self.send(type="done", who=self.who, message=message)
                 if speaker:
                     await self.send(type="state", state="speaking")
                     for sentence in [*cutter.rest(), None]:
@@ -208,8 +277,8 @@ class Chat:
         if speaker:
             speaker.cancel()
         if not saved:
-            message = self.store.add(conversation, "assistant", text, stopped=True, source=self.source) if text else None
-            await self.send(type="done", message=message)
+            message = self.keep("assistant", text, stopped=True) if text else None
+            await self.send(type="done", who=self.who, message=message)
         if problem:
             await self.send(type="error", text=problem)
         await self.send(type="state", state="idle")
@@ -241,6 +310,7 @@ class Chat:
         self.pages.add(self)
         await self.show_history()
         await self.show_routine(everywhere=False)
+        await self.show_memories(everywhere=False)
         await self.send(type="state", state="idle")
         try:
             while True:
@@ -267,16 +337,25 @@ class Chat:
                         await self.send(type="error", text=f"Please keep messages under {MAX_MESSAGE} characters.")
                         continue
                     await self.stop()
-                    await self.send(type="message", message=self.store.add(self.conversation, "user", text))
+                    await self.take(text)
                     self.answer = asyncio.create_task(self.reply())
                 elif kind == "stop":
                     await self.stop()
                 elif kind == "new":
                     await self.stop()
+                    if self.who == "appolo":
+                        self.appolo.start_again()
+                        await self.send(type="history", who="appolo", messages=[], voice=self.voice is not None)
+                        continue
                     if self.store.recent(self.conversation):
                         self.store.new_conversation()
                         self.skill.start_conversation()
                     await self.show_history()
+                elif kind == "companion":
+                    await self.stop()
+                    await self.switch(message.get("who"))
+                elif kind == "memory" and self.appolo:
+                    await self.change_memory(message)
                 elif kind == "calendar":
                     await self.change_calendar(message)
                 elif kind == "cloud":
