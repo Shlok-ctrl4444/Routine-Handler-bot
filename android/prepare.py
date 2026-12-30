@@ -34,13 +34,20 @@ def download(name: str) -> Path:
 
 
 def ways_to_say_it() -> str:
-    """How the small wake model spells "Hey Kronos" when different voices say it. It doesn't know the name, so one spelling misses most of them.
-    Found by letting it write down generated voices; 0.25 is how sure it must be. "He chronic..." is left out, because people say that."""
+    """How the small wake model spells "Hey Kronos" and "Hey Appolo" when different voices say them. It doesn't know the names, so one spelling misses most of them.
+    Found by letting it write down generated voices; 0.25 is how sure it must be. The word after @ says which of the two was called.
+    "He chronic...", "he pillow..." and the like are left out, because people say that."""
     hey = ["▁HE Y", "▁HA Y", "▁HE", "▁PA Y", "▁WHO", "▁HIGH"]
     name = ["▁K RO N", "▁C RO N", "▁ CH RO N"]
     end = ["O S", "US", "OUS", "IS", "IC E", "A S"]
-    lines = [f"{h} {n} {e} :1.0 #0.25" for h in hey for n in name for e in end if not (h == "▁HE" and e == "IC E")]
-    return "\n".join(lines) + "\n"
+    ways = [f"{h} {n} {e} :1.0 #0.25 @kronos" for h in hey for n in name for e in end if not (h == "▁HE" and e == "IC E")]
+    hey = ["▁HE Y", "▁HA Y", "▁PA Y", "▁TA Y"]
+    name = ["A ▁BE LO W", "▁A ▁BE LO W", "▁UP ▁BE LO W", "▁A ▁BE LO VE", "▁A ▁BA LO", "▁A PO LO", "A PO LO", "▁A PO LO VE", "▁A PO LL O", "A PO LL O",
+            "▁A ▁PA LO", "▁A ▁PA LL O", "▁A ▁P E LO", "A ▁P E LO", "▁E P IL O", "▁APP AL LO W", "▁APP AL LO", "▁APP E AL O", "▁APP LE LO",
+            "▁UP LO W", "▁UP ▁A LO", "▁UP ▁A LO W", "▁UP ▁A LO NG", "▁UP ▁HE LL O", "E P LO W", "E P ▁A LO W", "E P ▁A LO NG", "E P ▁HE LL O", "▁A LO W"]
+    ways += [f"{h} {n} :1.0 #0.25 @appolo" for h in hey for n in name]
+    ways += [f"▁HE {n} :1.0 #0.25 @appolo" for n in ("▁A PO LO", "▁A PO LL O", "▁A ▁PA LL O", "▁A ▁P E LO", "▁A B O LU", "▁APP AL LO W", "▁APP E LL OW")]
+    return "\n".join(ways) + "\n"
 
 
 def main():
@@ -54,7 +61,7 @@ def main():
     if people := list((assets / "page/assets").glob("man-*.glb")):  # the first character is only used when he is missing
         for unused in (assets / "page/assets").glob("avatar-*.glb"):
             unused.unlink()
-    shutil.copytree(ROOT / "backend", python / "backend", ignore=shutil.ignore_patterns("tests", "__pycache__", "main.py", "*.txt"))
+    shutil.copytree(ROOT / "backend", python / "backend", ignore=shutil.ignore_patterns("tests", "__pycache__", "main.py", "postgres.py", "manage.py", "*.txt"))
     for archive, files in MODELS.items():
         with tarfile.open(download(archive)) as tar:
             for source, name in files.items():

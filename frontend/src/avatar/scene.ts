@@ -78,6 +78,19 @@ function backdrop() {
   return map;
 }
 
+/** Frees what a model holds on the graphics chip. */
+function forget(root: THREE.Object3D) {
+  root.traverse((thing) => {
+    const { geometry, material, skeleton } = thing as THREE.SkinnedMesh;
+    geometry?.dispose();
+    skeleton?.dispose();
+    for (const one of material ? [material].flat() : []) {
+      for (const part of Object.values(one)) if (part instanceof THREE.Texture) part.dispose();
+      one.dispose();
+    }
+  });
+}
+
 export type Who = 'kronos' | 'appolo';
 
 /** Draws the reactor inside `host`, and Kronos or APPOLO on it once it is open. Each is loaded when he is first needed. */
@@ -239,6 +252,21 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
       delete coming[name];
       throw error;
     }));
+  /** Takes the one who isn't shown out of a phone's memory. He is loaded again when he is called, which takes a moment. */
+  const leave = (name: Who) => {
+    if (name === 'appolo' && brain) {
+      scene.remove(brain.root);
+      brain.dispose();
+      brain = null;
+      delete coming.appolo;
+    } else if (name === 'kronos' && model) {
+      scene.remove(model);
+      avatar?.disconnect();
+      forget(model);
+      model = avatar = null;
+      delete coming.kronos;
+    }
+  };
   const arrived = need(who);
 
   let last = performance.now();
@@ -275,7 +303,9 @@ export async function createScene(host: HTMLElement, locked: boolean, first: Who
     setCompanion(next: Who) {
       if (next !== who && next === 'kronos') rise = 0;
       who = next;
-      return need(next);
+      return need(next).then(() => {
+        if (phone && who === next) leave(next === 'kronos' ? 'appolo' : 'kronos');
+      });
     },
     setState(next: BrainState) {
       state = next;

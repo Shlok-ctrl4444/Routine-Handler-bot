@@ -70,8 +70,11 @@ class Chat:
         if who == "appolo":
             self.appolo.warm_up()
             await self.appolo.open()
-            await self.send(type="history", who="appolo", messages=self.appolo.messages(), voice=self.voice is not None)
-            await self.show_memories(everywhere=False)
+            await self.show_appolo()
+
+    async def show_appolo(self):
+        await self.send(type="history", who="appolo", messages=self.appolo.messages(), voice=self.voice is not None)
+        await self.show_memories(everywhere=False)
 
     async def show_memories(self, everywhere: bool = True):
         if self.appolo:
@@ -356,8 +359,9 @@ class Chat:
                         self.skill.start_conversation()
                     await self.show_history()
                 elif kind == "companion":
-                    await self.stop()
-                    await self.switch(message.get("who"))
+                    if message.get("who") != self.who:  # the page and the wake word may both ask, and the second must not stop the answer
+                        await self.stop()
+                        await self.switch(message.get("who"))
                 elif kind == "memory" and self.appolo:
                     await self.change_memory(message)
                 elif kind == "calendar":

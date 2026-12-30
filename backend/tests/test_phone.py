@@ -26,7 +26,7 @@ class Host:
 
     def send(self, page, text): self.sent.append((page, json.loads(text)))
     def sound(self, page, sound): self.sounds.append(sound)
-    def speak(self, text): return text.encode()
+    def speak(self, text, who="kronos"): return text.encode()
     def alarm(self, at): self.alarms.append(at)
     def notify(self, text): self.notes.append(text)
     def get_key(self, name): return self.keys.get(name, "")
@@ -241,3 +241,55 @@ def test_mending_what_was_heard():
     assert mend("move Jim to sex in the evening.", ["Gym"]) == "move gym to 6 in the evening."
     assert mend("call Jim", ["Lunch"]) == "call Jim"
     assert mend("and my free tomorrow", []) == "am I free tomorrow"
+
+
+def test_appolo_answers_when_he_is_called(phone, host, tmp_path):
+    """The pop-up loads slowly, so his name and what was said arrive before it is ready."""
+    phone.receive("popup", json.dumps({"type": "companion", "who": "appolo"}))
+    phone.receive("popup", json.dumps({"type": "text", "text": "remember that I parked on level 3"}))
+    phone.open("popup")
+    answer = host.wait("done", page="popup")
+    assert answer["who"] == "appolo" and "level 3" in answer["message"]["content"]
+    phone.receive("popup", json.dumps({"type": "text", "text": "where did I park?"}))
+    assert "level 3" in host.wait("done", page="popup", count=2)["message"]["content"]
+    assert (tmp_path / "appolo.db").exists()
+    phone.receive("popup", json.dumps({"type": "companion", "who": "kronos"}))
+    phone.receive("popup", json.dumps({"type": "text", "text": "what time is it?"}))
+    assert host.wait("done", page="popup", count=3)["message"]["content"].startswith("It's")
+
+
+def test_appolo_has_a_voice_of_his_own(phone, host):
+    spoken = []
+    host.speak = lambda text, who="kronos": spoken.append(who) or text.encode()
+    phone.open("popup")
+    phone.receive("popup", json.dumps({"type": "text", "text": "what time is it?"}))
+    host.wait("done", page="popup")
+    phone.receive("popup", json.dumps({"type": "companion", "who": "appolo"}))
+    phone.receive("popup", json.dumps({"type": "text", "text": "remember that I parked on level 3"}))
+    host.wait("done", page="popup", count=2)
+    for _ in range(100):
+        if len(set(spoken)) > 1: break
+        time.sleep(0.02)
+    assert spoken[0] == "kronos" and spoken[-1].startswith("appolo")
+
+
+def test_the_laptops_data_leaves_appolos_memories_alone(phone, host, tmp_path):
+    from backend.memory.database import back_up
+    backup = back_up(Store(tmp_path / "laptop" / "assistant.db").db, "2026-12-22")
+    phone.open("main")
+    phone.receive("main", json.dumps({"type": "companion", "who": "appolo"}))
+    phone.receive("main", json.dumps({"type": "text", "text": "remember that my locker number is 214"}))
+    host.wait("done")
+    assert phone.restore(str(backup)) == ""
+    phone.open("main")
+    phone.receive("main", json.dumps({"type": "companion", "who": "appolo"}))
+    phone.receive("main", json.dumps({"type": "text", "text": "what is my locker number?"}))
+    assert "214" in host.wait("done", count=2)["message"]["content"]
+
+
+@pytest.mark.parametrize("heard, meant", [
+    ("Hey Apollo, what are my plans for today?", "what are my plans for today?"), ("Hey, up below.", ""), ("Hey yup, hello, what are my plans?", "what are my plans?"),
+    ("Hey, apple ole. Remember that I hate coriander.", "Remember that I hate coriander."), ("Tay up a low", ""), ("Hey, Appolo, forget it", "forget it"),
+    ("Hey Appolo, my sister is called Apple", "my sister is called Apple"), ("Hey Appolo, I follow a low carb diet", "I follow a low carb diet"), ("yes", "yes")])
+def test_appolos_name_is_taken_off(phone, heard, meant):
+    assert phone.understood(heard, "appolo") == meant

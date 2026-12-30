@@ -13,8 +13,9 @@ import org.json.JSONObject
 import kotlin.math.sqrt
 
 /**
- * The only thing that uses the microphone. It waits for "Hey Kronos", then writes down what follows.
- * One stream of sound does both, so "Hey Kronos, what's next?" works in one breath. Sound is never saved.
+ * The only thing that uses the microphone. It waits for "Hey Kronos" or "Hey Appolo", then writes down what follows.
+ * One small model listens for both names, so the second costs no battery. One stream of sound does it all, so "Hey Kronos, what's next?" works in one breath.
+ * Sound is never saved.
  */
 class Ears(private val context: Context) {
     private enum class Mode { WAIT, COMMAND, TEACH }
@@ -23,8 +24,8 @@ class Ears(private val context: Context) {
     private val cpu = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kronos:listening")
     private var thread: Thread? = null
 
-    /** Set while the background service runs. Called on the listening thread when the name is heard; false means it shouldn't answer now. */
-    @Volatile var onCalled: (() -> Boolean)? = null
+    /** Set while the background service runs. Called on the listening thread with the name that was heard; false means it shouldn't answer now. */
+    @Volatile var onCalled: ((String) -> Boolean)? = null
 
     /** The page speaks, so what comes in is mostly its own voice. */
     @Volatile var speaking = false
@@ -38,7 +39,7 @@ class Ears(private val context: Context) {
         if (thread?.isAlive != true && Engine.settings.microphone) thread = Thread(::listen, "ears").apply { start() }
     }
 
-    fun startWaiting(called: () -> Boolean) {
+    fun startWaiting(called: (String) -> Boolean) {
         onCalled = called
         wake()
     }
@@ -61,7 +62,11 @@ class Ears(private val context: Context) {
     }
     @Volatile private var cancelled = false
 
-    fun teach() {
+    @Volatile private var pupil = KRONOS
+
+    /** who is the name to learn. */
+    fun teach(who: String) {
+        pupil = who
         finish = false
         wanted = Mode.TEACH
         wake()
@@ -122,13 +127,15 @@ class Ears(private val context: Context) {
             tell("waiting")
             while (true) {
                 when (wanted) {
-                    Mode.COMMAND -> { wanted = null; command(called = false) }
-                    Mode.TEACH -> { wanted = null; learn() }
+                    Mode.COMMAND -> { wanted = null; command(null) }
+                    Mode.TEACH -> { wanted = null; learn(pupil) }
                     else -> {
                         val called = onCalled ?: break
-                        if (waitForName() && called()) {
+                        val who = waitForName()
+                        if (who != null && called(who)) {
                             page = Engine.POPUP.takeIf { !MainActivity.visible } ?: Engine.MAIN
-                            command(called = true)
+                            Engine.receive(page, JSONObject().put("type", "companion").put("who", who).toString())
+                            command(who)
                         }
                     }
                 }
@@ -137,14 +144,14 @@ class Ears(private val context: Context) {
             tell("off")
         }
 
-        /** Listens to one step. True when the name was just said. */
-        private fun waitForName(): Boolean {
-            val sound = read() ?: return false
+        /** Listens to one step. Returns whose name was just said, or null. */
+        private fun waitForName(): String? {
+            val sound = read() ?: return null
             if (speaking) {
                 recent.clear()
                 stream?.release()
                 stream = null
-                return false
+                return null
             }
             remember(sound)
             // Most of the day is silence. Then the model rests, which saves battery.
@@ -154,21 +161,25 @@ class Ears(private val context: Context) {
             if (quiet > 12) {
                 stream?.release()
                 stream = null
-                return false
+                return null
             }
             val listening = stream
-            val ears = listening ?: models.wake.createStream(Engine.settings.taught.joinToString("/") { "$it :1.0 #0.25" }).also { stream = it }
+            val ears = listening ?: models.wake.createStream(taught()).also { stream = it }
             if (listening == null) for (before in recent.toList().takeLast(6)) ears.acceptWaveform(before, RATE) else ears.acceptWaveform(sound, RATE)
             while (models.wake.isReady(ears)) {
                 models.wake.decode(ears)
-                if (models.wake.getResult(ears).keyword.isNotEmpty()) {
+                val heard = models.wake.getResult(ears).keyword
+                if (heard.isNotEmpty()) {
                     ears.release()
                     stream = null
-                    return true
+                    return if (heard.contains(APPOLO)) APPOLO else KRONOS
                 }
             }
-            return false
+            return null
         }
+
+        /** The user's own ways to say each name, in the form of keywords.txt. */
+        private fun taught() = listOf(KRONOS, APPOLO).flatMap { who -> Engine.settings.taught(who).map { "$it :1.0 #0.25 @$who" } }.joinToString("/")
 
         /** Collects speech until the user stops talking. Null when nobody spoke. before is sound from just before now. */
         private fun speech(before: List<FloatArray>, patience: Int): FloatArray? {
@@ -192,17 +203,19 @@ class Ears(private val context: Context) {
             return all
         }
 
-        private fun command(called: Boolean) {
+        /** who was called by name just now, or null when the button was pressed. */
+        private fun command(who: String?) {
+            val called = who != null
             finish = false
             cancelled = false
             tell("listening")
             // After the name it goes back a little, because the question may have started already.
             var sound = speech(if (called) recent.toList() else emptyList(), if (called) PAUSE else PATIENCE)
-            var heard = write(sound, called)
+            var heard = write(sound, who)
             if (called && heard.isEmpty() && !cancelled) { // only the name so far, so the question is still to come
                 tell("listening")
                 sound = speech(emptyList(), PATIENCE)
-                heard = write(sound, false)
+                heard = write(sound, null)
             }
             recent.clear()
             if (heard.isNotEmpty() && !cancelled) {
@@ -211,35 +224,42 @@ class Ears(private val context: Context) {
             } else tell(if (cancelled) "waiting" else "silence")
         }
 
-        private fun write(sound: FloatArray?, called: Boolean): String {
+        private fun write(sound: FloatArray?, called: String?): String {
             if (sound == null) return ""
             tell("understanding")
-            return Engine.understood(models.write(sound), called)
+            return Engine.understood(models.write(sound), called ?: "")
         }
 
-        /** Three times "Hey Kronos" in the user's own voice. Keeps how the wake model spells each. */
-        private fun learn() {
+        /** Three times "Hey Kronos" or "Hey Appolo" in the user's own voice. Keeps how the wake model spells each. */
+        private fun learn(who: String) {
+            val name = "\"Hey ${if (who == APPOLO) "Appolo" else "Kronos"}\""
             val found = mutableListOf<String>()
             var tries = 0
             cancelled = false
             while (found.size < 3 && tries++ < 6) {
-                Engine.note = "Say \"Hey Kronos\" now (${found.size + 1} of 3)."
+                Engine.note = "Say $name now (${found.size + 1} of 3)."
                 val sound = speech(emptyList(), PATIENCE) ?: break
                 models.spell(sound)?.let { found.add(it) }
             }
-            if (found.size == 3) Engine.settings.taught = (found + Engine.settings.taught).distinct().take(9)
+            // The same spelling can't mean both, so a way to say one name is never kept for the other.
+            val others = Engine.settings.taught(if (who == APPOLO) KRONOS else APPOLO)
+            val new = found.filter { it !in others }
+            val learned = found.size == 3 && new.isNotEmpty()
+            if (learned) Engine.settings.teach(who, (new + Engine.settings.taught(who)).distinct().take(9))
             stream?.release()
             stream = null
-            Engine.note = if (found.size == 3) "Learned. Try it: say \"Hey Kronos\"." else "I couldn't hear that well. Try again somewhere quieter."
+            Engine.note = if (learned) "Learned. Try it: say $name." else "I couldn't hear that well. Try again somewhere quieter."
             tell("waiting")
         }
     }
 
-    private companion object {
-        const val STEP = 1600 // a tenth of a second
-        const val BEFORE = 18
-        const val PAUSE = 9 // this much silence ends a message
-        const val PATIENCE = 50 // and this much means nobody will speak
-        const val MOST = 150
+    companion object {
+        const val KRONOS = "kronos"
+        const val APPOLO = "appolo"
+        private const val STEP = 1600 // a tenth of a second
+        private const val BEFORE = 18
+        private const val PAUSE = 9 // this much silence ends a message
+        private const val PATIENCE = 50 // and this much means nobody will speak
+        private const val MOST = 150
     }
 }

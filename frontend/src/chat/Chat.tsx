@@ -169,7 +169,7 @@ export function Chat() {
             appolo={appolo}
             details={details}
             change={send}
-            voices={!phone && !!player}
+            voices={!!player}
             onKey={() => {
               bring('kronos');
               setPage('routine');
@@ -215,7 +215,7 @@ export function Chat() {
           {thinking && <div className="message assistant">{partial || <span className="dots">{STEPS[state as keyof typeof STEPS]}</span>}</div>}
         </div>
         {page === 'chat' && setUp.length > 0 && (
-          <button className="notice" onClick={() => setPage('phone')}>Finish setting up "Hey Kronos" ({setUp.length} left)</button>
+          <button className="notice" onClick={() => setPage('phone')}>Finish setting up the wake words ({setUp.length} left)</button>
         )}
         {page === 'chat' && who === 'kronos' && routine?.draft && !thinking && (
           <DraftCard draft={routine.draft} saved={routine.items} change={send} onEdit={() => setPage('routine')} />

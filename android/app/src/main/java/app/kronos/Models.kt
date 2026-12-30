@@ -25,7 +25,7 @@ class Models(private val assets: AssetManager) {
         tokens = "wake/tokens.txt", numThreads = 1, modelType = "zipformer2",
     )
 
-    /** Notices "Hey Kronos". Small enough to run all day. */
+    /** Notices "Hey Kronos" and "Hey Appolo", and says which. Small enough to run all day. */
     val wake by lazy { KeywordSpotter(assets, KeywordSpotterConfig(modelConfig = small, keywordsFile = "wake/keywords.txt", keywordsScore = 1f, keywordsThreshold = 0.25f)) }
 
     /** Tells speech from silence. */

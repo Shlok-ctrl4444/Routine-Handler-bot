@@ -6,3 +6,6 @@ icalendar==7.3.3
 recurring-ical-events==3.10.3
 tzdata==2026.6
 keyring==25.7.0
+# APPOLO's memories. They are kept in a file instead when these are missing.
+psycopg[binary]==3.3.11          # talks to PostgreSQL
+pixeltable-pgserver==0.7.2       # PostgreSQL itself, run privately from data/appolo-db without an installer or administrator rights

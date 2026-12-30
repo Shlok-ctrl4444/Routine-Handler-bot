@@ -3,10 +3,10 @@ import { phone, usePhone, type PhoneState } from './phone';
 /** Settings that only exist in the Android app. */
 export function PhonePage() {
   const state = usePhone()!;
-  const toggle = (name: 'wake' | 'locked' | 'aloud', label: string, disabled = false) => (
+  const toggle = (name: 'wake' | 'wake_appolo' | 'locked' | 'aloud', label: string, disabled = false) => (
     <li>
       <label>
-        <input type="checkbox" checked={state[name]} disabled={disabled} onChange={(e) => phone!.set(name, e.target.checked)} />
+        <input type="checkbox" checked={state[name === 'wake_appolo' ? 'wakeAppolo' : name]} disabled={disabled} onChange={(e) => phone!.set(name, e.target.checked)} />
         {label}
       </label>
     </li>
@@ -16,26 +16,29 @@ export function PhonePage() {
       <Allow state={state} />
 
       <section>
-        <h2>"Hey Kronos"</h2>
+        <h2>"Hey Kronos" and "Hey Appolo"</h2>
         <ul>
           {toggle('wake', 'Listen for "Hey Kronos" in the background', !state.microphone)}
+          {toggle('wake_appolo', 'Listen for "Hey Appolo" in the background', !state.microphone)}
           {toggle('locked', 'Also answer when the phone is locked')}
         </ul>
         <p className="hint">
           Listening happens on this phone, and no sound is saved or sent anywhere. A small notification shows while it is on, and it uses some battery.
-          When it answers on the lock screen, anyone near the phone can ask about your day. After a restart, tap the notification to turn listening back on.
+          Both names together use no more than one. When it answers on the lock screen, anyone near the phone can ask about your day and your memories. After a restart, tap the notification to turn listening back on.
         </p>
-        <div className="actions">
-          <button disabled={!state.microphone} onClick={() => phone!.ask('teach')}>
-            {state.taught ? 'Teach it my voice again' : 'Teach it my voice'}
-          </button>
-          {state.taught > 0 && <button onClick={() => phone!.ask('forget')}>Forget my voice</button>}
-        </div>
-        <p className="hint">
-          {state.taught
-            ? `It knows ${state.taught} ways you say it.`
-            : 'If it misses you, teach it: say "Hey Kronos" three times. Only the sounds of the words are kept, not a recording.'}
-        </p>
+        {(['Kronos', 'Appolo'] as const).map((name) => {
+          const taught = name === 'Appolo' ? state.taughtAppolo : state.taught;
+          const after = name === 'Appolo' ? '_appolo' : '';
+          return (
+            <div className="actions" key={name}>
+              <button disabled={!state.microphone} onClick={() => phone!.ask(`teach${after}`)}>
+                Teach it my "Hey {name}"{taught > 0 && ' again'}
+              </button>
+              {taught > 0 && <button onClick={() => phone!.ask(`forget${after}`)}>Forget it</button>}
+            </div>
+          );
+        })}
+        <p className="hint">If it misses you, teach it: say the name three times. Only the sounds of the words are kept, not a recording.</p>
         {state.note && <p role="alert">{state.note}</p>}
       </section>
 

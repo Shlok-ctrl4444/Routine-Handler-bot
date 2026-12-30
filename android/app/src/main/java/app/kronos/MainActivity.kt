@@ -25,6 +25,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Page.fresh(state)
         page = Page(this, Engine.MAIN, ::ask)
         val frame = FrameLayout(this)
         frame.addView(page.view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -55,7 +56,7 @@ class MainActivity : Activity() {
         Engine.ears.speaking = false
         page.view.onPause()
         Engine.show(Engine.MAIN, false)
-        if (!Engine.settings.on("wake")) Engine.ears.finish(cancel = true)
+        if (!Engine.settings.listens) Engine.ears.finish(cancel = true)
         super.onPause()
     }
 
@@ -78,8 +79,10 @@ class MainActivity : Activity() {
             "battery" -> go(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
             "contacts" -> requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 4)
             "voice" -> go(Intent("com.android.settings.TTS_SETTINGS"))
-            "teach" -> Engine.ears.teach()
-            "forget" -> { Engine.settings.taught = emptyList(); Engine.note = "Forgotten." }
+            "teach" -> Engine.ears.teach(Ears.KRONOS)
+            "teach_appolo" -> Engine.ears.teach(Ears.APPOLO)
+            "forget" -> { Engine.settings.teach(Ears.KRONOS, emptyList()); Engine.note = "Forgotten." }
+            "forget_appolo" -> { Engine.settings.teach(Ears.APPOLO, emptyList()); Engine.note = "Forgotten." }
             "unlock" -> {
                 @Suppress("DEPRECATION") // the replacement needs Android 11
                 val confirm = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Open Kronos", null)

@@ -5,7 +5,9 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
+import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -22,12 +24,13 @@ import org.json.JSONObject
 
 /** One web page inside the app: the chat, or the pop-up. It is the laptop's page with frontend/src/phone/phone.ts talking to this. */
 @SuppressLint("SetJavaScriptEnabled")
-class Page(private val activity: Activity, val name: String, private val ask: (String) -> Unit) {
+class Page(private val activity: Activity, val name: String, private val ask: (String) -> Unit, who: String = Ears.KRONOS) {
     val view = WebView(activity)
     private val waiting = ArrayList<String>() // until the page can take them
     private var ready = false
     private var closed = false
     private val screen = Handler(Looper.getMainLooper())
+    private val opened = SystemClock.elapsedRealtime()
 
     init {
         val files = WebViewAssetLoader.Builder().addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(activity)).build()
@@ -48,9 +51,11 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                // Either Android took the page's memory, or this phone can't draw the 3D character. So try once more without him.
+                // After a while it is Android that took the page's memory, so it simply loads again. Soon after opening, this phone can't draw the 3D
+                // character, so it tries without.
+                val tooMuch = detail.didCrash() || SystemClock.elapsedRealtime() - opened < 20_000
                 if (plain) activity.finish() else {
-                    plain = true
+                    plain = tooMuch
                     activity.recreate()
                 }
                 return true
@@ -64,7 +69,7 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
         }
         view.addJavascriptInterface(Bridge(), "KronosPhone")
         Engine.open(this)
-        view.loadUrl(Uri.parse("https://$HOST/page/index.html").buildUpon().apply { if (name == Engine.POPUP) appendQueryParameter("popup", "1"); if (plain) appendQueryParameter("plain", "1") }.build().toString())
+        view.loadUrl(Uri.parse("https://$HOST/page/index.html").buildUpon().apply { if (name == Engine.POPUP) appendQueryParameter("popup", "1").appendQueryParameter("who", who); if (plain) appendQueryParameter("plain", "1") }.build().toString())
     }
 
     /** From any thread. */
@@ -104,9 +109,9 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
 
         @JavascriptInterface
         fun set(name: String, on: Boolean) = onScreen {
-            if (name !in setOf("wake", "locked", "aloud")) return@onScreen
+            if (name !in setOf("wake", "wake_appolo", "locked", "aloud")) return@onScreen
             Engine.settings.set(name, on)
-            if (name == "wake") WakeService.match(activity)
+            if (name.startsWith("wake")) WakeService.match(activity)
             if (name == "aloud") Engine.open(this@Page)
             Engine.tellPages()
         }
@@ -118,10 +123,13 @@ class Page(private val activity: Activity, val name: String, private val ask: (S
         private fun onScreen(task: () -> Unit) { activity.runOnUiThread { if (!activity.isDestroyed) task() } }
     }
 
-    private companion object {
-        const val HOST = "appassets.androidplatform.net"
+    companion object {
+        private const val HOST = "appassets.androidplatform.net"
 
-        /** Until the app is started again. */
-        var plain = false
+        /** Without the 3D character, until the screen is opened anew. The app itself keeps running for the names, so that is not enough to try him again. */
+        private var plain = false
+
+        /** Called as a screen is made. It has a saved state when it is only made again. */
+        fun fresh(state: Bundle?) { if (state == null) plain = false }
     }
 }

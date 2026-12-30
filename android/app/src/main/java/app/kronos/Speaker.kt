@@ -19,6 +19,7 @@ class Speaker(private val context: Context) {
     private val waiting = ConcurrentHashMap<String, CompletableFuture<Boolean>>()
     private val tts = TextToSpeech(context) { ready.complete(it == TextToSpeech.SUCCESS) }
     private var prepared = false
+    private val voices = HashMap<String, Voice?>() // for each speaker, or null for the phone's usual voice
     private var count = 0
 
     private fun prepare() {
@@ -31,18 +32,31 @@ class Speaker(private val context: Context) {
             @Deprecated("Deprecated in Java") override fun onError(id: String) { waiting.remove(id)?.complete(false) }
             override fun onError(id: String, code: Int) { waiting.remove(id)?.complete(false) }
         })
-        val voices = runCatching { tts.voices.orEmpty() }.getOrDefault(emptySet())
-        val man = MEN.firstNotNullOfOrNull { name -> voices.find { it.name.contains(name) && installed(it) } }
-        if (man != null) tts.voice = man else if (tts.voice?.locale?.language != "en") tts.language = Locale.US
-        tts.setPitch(if (man != null) 0.95f else 0.8f)
+        val here = runCatching { tts.voices.orEmpty() }.getOrDefault(emptySet()).filter { installed(it) }
+        fun first(names: List<String>, not: Voice? = null) = names.firstNotNullOfOrNull { name -> here.find { it.name.contains(name) && it.name != not?.name } }
+        if (tts.voice?.locale?.language != "en") tts.language = Locale.US
+        usual = tts.voice
+        voices[Ears.KRONOS] = first(MEN)
+        voices[Ears.APPOLO] = first(WOMEN)
+        voices[LOW] = first(MEN.drop(3) + MEN, voices[Ears.KRONOS])
+    }
+    private var usual: Voice? = null
+
+    /** Each has his own voice. On a phone with only one, the pitch keeps them apart. */
+    private fun become(who: String) {
+        val own = voices[who]
+        (own ?: usual)?.let { tts.voice = it }
+        tts.setPitch(if (who == Ears.KRONOS) (if (own != null) 0.95f else 0.8f) else if (who == LOW) (if (own != null) 1f else 0.92f) else if (own != null) 1.04f else 1.2f)
+        tts.setSpeechRate(if (who == Ears.KRONOS) 1f else 1.04f)
     }
 
     private fun installed(voice: Voice) = !voice.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in voice.features
 
     /** 16-bit mono sound at 24 kHz. Takes a moment, so never call it from the main thread. */
     @Synchronized
-    fun speak(text: String): ByteArray {
+    fun speak(text: String, who: String): ByteArray {
         prepare()
+        become(who)
         val id = "kronos${count++}"
         val file = File(context.cacheDir, "$id.wav")
         val done = CompletableFuture<Boolean>().also { waiting[id] = it }
@@ -57,9 +71,11 @@ class Speaker(private val context: Context) {
 
     companion object {
         private const val RATE = 24000
+        private const val LOW = "appolo-low"
 
         /** Google's offline male voices, by their internal names. */
         private val MEN = listOf("en-us-x-iom", "en-us-x-tpd", "en-us-x-iol", "en-gb-x-rjs", "en-gb-x-gbd", "en-in-x-end", "en-in-x-ene", "en-au-x-aub")
+        private val WOMEN = listOf("en-us-x-tpf", "en-us-x-sfg", "en-us-x-iob", "en-us-x-iog", "en-gb-x-gba", "en-gb-x-gbc", "en-in-x-ena", "en-in-x-enc", "en-au-x-aua")
 
         fun toPage(wav: ByteArray): ByteArray {
             val data = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)

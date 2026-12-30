@@ -5,9 +5,9 @@ import { DraftCard } from '../routine/DraftCard';
 import { Room } from '../room/Room';
 import { phone, useEars } from './phone';
 
-/** What comes up over other apps after "Hey Kronos". It listens, answers aloud, listens once more, and goes away when nothing is said. */
+/** What comes up over other apps after "Hey Kronos" or "Hey Appolo". It listens, answers aloud, listens once more, and goes away when nothing is said. */
 export function Popup() {
-  const { messages, before, routine, partial, state, playing, player, connected, error, send } = useChat();
+  const { messages, who, before, routine, partial, state, playing, player, connected, error, send } = useChat();
   const ears = useEars();
   const answered = useRef(false);
 
@@ -38,16 +38,16 @@ export function Popup() {
 
   const listening = ears.state === 'listening';
   return (
-    <div className="popup">
+    <div className={`popup with-${who}`}>
       <Room />
-      <Avatar state={listening ? 'listening' : state === 'thinking' && !partial ? 'thinking' : 'idle'} player={player} />
+      <Avatar who={who} state={listening ? 'listening' : state !== 'speaking' && !partial ? state : 'idle'} player={player} />
       <section aria-live="polite">
         {question && <p className="hint">{question}</p>}
         <p className="answer">
-          {answer || (listening ? "I'm listening..." : state === 'thinking' || ears.state === 'understanding' ? 'One moment...' : ears.state === 'silence' ? "I didn't hear anything." : '')}
+          {answer || (listening ? "I'm listening..." : (state !== 'idle' && state !== 'speaking') || ears.state === 'understanding' ? 'One moment...' : ears.state === 'silence' ? "I didn't hear anything." : '')}
         </p>
         {error && <p className="status">{error}</p>}
-        {routine?.draft && state !== 'thinking' && (
+        {who === 'kronos' && routine?.draft && state !== 'thinking' && (
           <DraftCard draft={routine.draft} saved={routine.items} change={send} onEdit={() => phone!.openApp()} />
         )}
         <div className="actions">

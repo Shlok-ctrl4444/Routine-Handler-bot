@@ -1,7 +1,7 @@
 """The assistant inside the Android app. There is no server: the app hands messages in and gets answers through `host`.
 
 host is android/app/src/main/java/app/kronos/Engine.kt, or a stand-in in the tests. Its methods:
-    send(page, text), sound(page, sound), speak(text) -> bytes, alarm(milliseconds), notify(text), get_key(name) -> str, put_key(name, key),
+    send(page, text), sound(page, sound), speak(text, who) -> bytes, alarm(milliseconds), notify(text), get_key(name) -> str, put_key(name, key),
     locked() -> bool, apps() -> JSON, contacts() -> JSON, act(JSON) -> bool, which backend/skills/device.py explains
 """
 import asyncio
@@ -13,6 +13,9 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from backend.appolo.companion import Companion
+from backend.appolo.names import after_name
+from backend.appolo.sqlite import Sqlite
 from backend.brain.cloud import Cloud
 from backend.brain.phone import PhoneModel, mend, without_name
 from backend.chat import Chat
@@ -44,7 +47,7 @@ class Voice:
     """Android's own voice. Speech arrives as text, because the app listens itself."""
 
     def __init__(self, host): self.host = host
-    def speak(self, text: str) -> bytes: return bytes(self.host.speak(text))
+    def speak(self, text: str, who: str = "kronos") -> bytes: return bytes(self.host.speak(text, who))
 
 
 class Socket:
@@ -96,6 +99,7 @@ class Phone:
         self.early: list[tuple[float, str, str]] = []  # said before its page was ready, which happens when the pop-up loads slowly
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, name="kronos", daemon=True).start()
+        self.appolo: Companion | None = None
         self._wait(self._load())
 
     def _wait(self, work):
@@ -111,6 +115,11 @@ class Phone:
         self.skill = self.model.skill = RoutineSkill(self.data, self.model)
         self.skill.while_open = ""
         self.turn, self.chats, self.reading = asyncio.Lock(), set(), None
+        if self.appolo:  # after a restore only the settings are new; APPOLO's memories are in a file of their own
+            self.appolo.settings, self.appolo.cloud, self.appolo.readers.cloud = self.data, self.cloud, self.cloud
+        else:
+            folder = self.path.parent
+            self.appolo = Companion(folder, self.data, self.cloud, open_database=lambda: Sqlite(folder / "appolo.db"))
         self._plan_alarm()
 
     # Called by the app, from any thread
@@ -126,8 +135,8 @@ class Phone:
     def show(self, page: str, visible: bool):
         self.loop.call_soon_threadsafe(self._show, page, visible)
 
-    def understood(self, heard: str, called: bool) -> str:
-        """What the user asked, from what speech recognition wrote. called means it started with the name."""
+    def understood(self, heard: str, called: str) -> str:
+        """What the user asked, from what speech recognition wrote. called is whose name it started with, "kronos" or "appolo", or empty."""
         return self._wait(self._understood(heard, called))
 
     def due(self):
@@ -139,13 +148,15 @@ class Phone:
         return self._wait(self._restore(Path(backup)))
 
     # On the loop's thread
-    async def _understood(self, heard: str, called: bool) -> str:
-        return mend(without_name(heard, called), [i["activity"] for i in self.data.items()])
+    async def _understood(self, heard: str, called: str) -> str:
+        if called == "appolo":
+            return after_name(heard)
+        return mend(without_name(heard, bool(called)), [i["activity"] for i in self.data.items()])
 
     async def _open(self, page: str, aloud: bool):
         await self._close(page)
         chat = Page(Socket(self.host, page), self.store, self.model, Voice(self.host) if aloud else None, self.skill, self.calendar,
-                    self.cloud, self.turn, self.chats, self.sarvam)
+                    self.cloud, self.turn, self.chats, self.sarvam, self.appolo)
         chat.usual = Voice(self.host)  # the voice can be chosen and heard here even when answers aren't read aloud
         chat.plan_alarm, chat.device, chat.able = self._plan_alarm, Device(self.host), ABLE
         self.pages[page] = chat, asyncio.create_task(chat.run())
@@ -179,6 +190,8 @@ class Phone:
         """The day may have changed, and the pop-up may have added to the conversation."""
         if not chat.busy:
             await chat.show_history()
+            if chat.who == "appolo":
+                await chat.show_appolo()
         await chat.show_routine(everywhere=False)
 
     def _freshen(self):

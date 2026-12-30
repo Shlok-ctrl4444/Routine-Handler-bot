@@ -10,13 +10,15 @@ type Native = {
   playing(on: boolean): void;
   state(): string;
   set(name: string, on: boolean): void;
-  ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'voice' | 'contacts' | 'unlock'): void;
+  ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'teach_appolo' | 'forget_appolo' | 'voice' | 'contacts' | 'unlock'): void;
   openApp(): void;
   close(): void;
 };
 
 export type PhoneState = {
+  /** Whether it listens for "Hey Kronos" in the background, and for "Hey Appolo". */
   wake: boolean;
+  wakeAppolo: boolean;
   locked: boolean;
   aloud: boolean;
   /** What the user has allowed. */
@@ -29,6 +31,7 @@ export type PhoneState = {
   secure: boolean;
   /** How many recordings of the user's own "Hey Kronos" it knows. */
   taught: number;
+  taughtAppolo: number;
   /** Progress or a result to show, such as "Say it again (2 of 3)". */
   note: string;
 };
@@ -44,6 +47,9 @@ declare global {
 /** Set only inside the Android app. */
 export const phone = window.KronosPhone;
 export const isPopup = !!phone && new URLSearchParams(location.search).has('popup');
+
+/** Who was called by name, for the pop-up. */
+export const calledFor = isPopup && new URLSearchParams(location.search).get('who') === 'appolo' ? 'appolo' : 'kronos';
 
 /** The 3D character crashed the page before, so do without him. */
 export const isPlain = !!phone && new URLSearchParams(location.search).has('plain');

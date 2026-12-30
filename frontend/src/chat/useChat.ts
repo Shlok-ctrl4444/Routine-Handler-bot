@@ -3,7 +3,7 @@ import type { CalendarChange, CloudChange, RoutineChange, RoutineState, VoiceCha
 import { popUp } from '../routine/PopUps';
 import type { AppoloState, MemoryChange, MemoryDetails } from '../appolo/types';
 import type { Who } from '../avatar/scene';
-import { phone, PhoneSocket } from '../phone/phone';
+import { calledFor, phone, PhoneSocket } from '../phone/phone';
 import { Player } from '../voice/player';
 
 export type Message = { id: number; role: 'user' | 'assistant'; content: string; stopped: boolean; source: 'routine' | 'rules' | 'local' | 'cloud' | null };
@@ -30,8 +30,8 @@ type ClientMessage = { type: 'text'; text: string } | { type: 'stop' } | { type:
 export function useChat() {
   /** Each companion has a conversation of his own. */
   const [chats, setChats] = useState<Record<Who, Message[]>>({ kronos: [], appolo: [] });
-  const [who, setWho] = useState<Who>('kronos');
-  const onStage = useRef<Who>('kronos');
+  const [who, setWho] = useState<Who>(calledFor);
+  const onStage = useRef<Who>(calledFor);
   const [appolo, setAppolo] = useState<AppoloState | null>(null);
   const [details, setDetails] = useState<MemoryDetails | null>(null);
   const [partial, setPartial] = useState('');

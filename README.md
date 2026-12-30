@@ -1,6 +1,6 @@
 # Kronos
 
-Kronos is a daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Every AI model runs on the laptop, unless you turn on the optional cloud chat.
+Kronos is a daily routine assistant you can talk to or type to, with a 3D character that lights up as it speaks. Beside him is APPOLO, a second companion in the shape of a brain, who remembers what you tell him. Every AI model runs on the laptop, unless you turn on the optional cloud chat.
 
 **Status:** phases 1 (testing the laptop), 2 (text chat), 3 (the routine skill) and 5 (reminders and briefings) of 6 are done. The 3D character is on the page and a trial adds the voice. Phase 4, a faster voice, and phase 6, tuning the character, are left. It can also read your Google Calendar.
 
@@ -75,9 +75,38 @@ Reminders, a morning briefing and an evening check-in are spoken in the trial an
 
 The model sees what is saved and the last few messages, and only picks the action and the item. Python in [backend/skills/routine/](backend/skills/routine/) works out the days and times, and writes the answer. Changes to the routine wait for your yes, and the My routine page shows everything saved.
 
+## APPOLO, the memory companion
+
+Kronos looks after your day, and APPOLO looks after what you want to remember. Choose one with the names at the top of the page, or start with "Appolo, ...". He has a voice, a conversation and a database of his own.
+
+- "Remember that I parked on level 3", "Don't let me forget that Priya is allergic to peanuts"
+- "Where did I park?", "What do you know about Priya?", "What did I do last week?"
+- "My exam moved to the 14th": he shows what he has and asks before changing it. Older versions are kept.
+- "Forget that", "Undo that". The Memories tab shows everything he keeps, where you can correct, delete or bring back each one.
+
+A memory is made in two steps:
+
+1. **Reading.** Fixed rules take simple sentences. Others go to the local 4B model, or to Groq if you allow it. The reader only fills in a form: what it is about, what kind of memory it is, the date as it was said, and how sure it is.
+2. **Checking.** Python in [backend/appolo/](backend/appolo/) compares the form with your sentence. A form that lost a "not", a number, a date or a name is refused. Python also works out the dates, finds duplicates and conflicts, and is the only part that writes to the database. When something is unclear he asks you.
+
+He keeps things you ask him to remember. Something you only mention is offered, not saved. When he finds nothing, he says so.
+
+**Groq for APPOLO (optional, off by default)** has its own switch on the Memories tab and uses the same Groq key as Kronos. Groq gets only the sentence to be read, never your stored memories. Without it, or when it fails, the reading stays on this computer.
+
+**The database** on the laptop is PostgreSQL 18. It comes as a Python package, runs only while the assistant runs, and listens only on this computer. The files are in `data/appolo-db`, and its password is made on the first start and kept in Windows Credential Manager. If the packages at the end of `backend/requirements.txt` are not installed, he uses the file `data/appolo.db`. The phone always uses such a file. The phone and the laptop don't share memories.
+
+A copy is saved each day in `data/backups/appolo-<date>.json`, and the newest 7 are kept. Close the assistant before the last two:
+
+- `.venv\Scripts\python -m backend.appolo.manage check`
+- `.venv\Scripts\python -m backend.appolo.manage backup`
+- `.venv\Scripts\python -m backend.appolo.manage restore data\backups\<file>`
+- `.venv\Scripts\python -m backend.appolo.manage move` takes memories from the file to PostgreSQL
+
+The brain is made from published averages of human anatomy by [avatar/source/make_brain.py](avatar/source/make_brain.py). Its sources and licences are in [avatar/brain-LICENSE.txt](avatar/brain-LICENSE.txt).
+
 ## The phone app (Android)
 
-[android/](android/) is the same assistant as an app for Android 8 or newer, without the laptop. It listens for "Hey Kronos" in the background and brings the character up over whatever is open. Reminders arrive while it is closed. The wake word, the speech recognition and the routine all run on the phone.
+[android/](android/) is the same assistant as an app for Android 8 or newer, without the laptop. It listens for "Hey Kronos" and "Hey Appolo" in the background and brings up the one you called over whatever is open. Reminders arrive while it is closed. The wake word, the speech recognition and the routine all run on the phone.
 
 It differs from the laptop in three ways:
 
@@ -86,6 +115,8 @@ It differs from the laptop in three ways:
 - Its data is its own. Copy your routine over once with a file from `data/backups/`, on the phone's My routine page.
 
 It also opens apps and does simple things on the phone: "open WhatsApp", "set an alarm for 6", "play lofi on YouTube", "call Mom". The rules are in [backend/skills/device.py](backend/skills/device.py) and [Device.kt](android/app/src/main/java/app/kronos/Device.kt) carries them out. It never calls or sends anything by itself: it fills in the number or the text and the user presses the button. Names are looked up on the phone, and only if the user allows contacts.
+
+One small model listens for both names, so the second one costs hardly any extra battery. Each can be turned off, and each can be taught your own way of saying it, on the My routine page. A phrase that sounds almost the same, such as "Hey Apollonia" or "Hey, a pillow", also calls APPOLO. The names are not listened for while the companions speak or while another app, such as a call, holds the microphone.
 
 After the phone restarts, Android only lets it listen again once you tap its notification.
 

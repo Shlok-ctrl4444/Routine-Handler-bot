@@ -32,7 +32,7 @@ object Engine {
     private val work = Executors.newSingleThreadExecutor()
     private val pages = ConcurrentHashMap<String, Page>()
 
-    /** Shown under "Hey Kronos" on the phone page. */
+    /** Shown under the names on the phone page. */
     @Volatile var note = ""
         set(value) {
             field = value
@@ -75,7 +75,8 @@ object Engine {
     fun receive(page: String, text: String) = run { phone.callAttr("receive", page, text) }
     fun show(page: String, visible: Boolean) = run { phone.callAttr("show", page, visible) }
     fun due() = run { phone.callAttr("due") }
-    fun understood(heard: String, called: Boolean): String = phone.callAttr("understood", heard, called).toString()
+    /** called is whose name was heard, or nothing. */
+    fun understood(heard: String, called: String): String = phone.callAttr("understood", heard, called).toString()
 
     fun restore(backup: File, page: Page) = run {
         val problem = phone.callAttr("restore", backup.path).toString()
@@ -96,7 +97,7 @@ object Engine {
 
     @Suppress("unused") fun send(page: String, text: String) { pages[page]?.tell("message", text) }
     @Suppress("unused") fun sound(page: String, sound: ByteArray) { pages[page]?.tell("sound", android.util.Base64.encodeToString(sound, android.util.Base64.NO_WRAP)) }
-    @Suppress("unused") fun speak(text: String): ByteArray = speaker.speak(text)
+    @Suppress("unused") fun speak(text: String, who: String): ByteArray = speaker.speak(text, who)
     @Suppress("unused", "FunctionName") fun get_key(name: String): String = keys.get(name)
     @Suppress("unused", "FunctionName") fun put_key(name: String, key: String) = keys.put(name, key)
 
@@ -148,8 +149,8 @@ class BootReceiver : BroadcastReceiver() {
         Engine.run { pending.finish() }
         val stopped = intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         // Android doesn't let an app turn the microphone on by itself after a restart.
-        if (stopped && Engine.settings.on("wake") && Engine.settings.microphone) {
-            Engine.show(WakeService.RESUME_ID, KronosApp.REMINDERS, "Tap to let me listen again", "Android turned \"Hey Kronos\" off when it restarted.")
+        if (stopped && Engine.settings.listens) {
+            Engine.show(WakeService.RESUME_ID, KronosApp.REMINDERS, "Tap to let me listen again", "Android turned the listening off when it restarted.")
         }
     }
 

@@ -16,7 +16,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import java.lang.ref.WeakReference
 
-/** The character over whatever app is open, after "Hey Kronos". */
+/** Kronos or APPOLO over whatever app is open, after his name. */
 class PopupActivity : Activity() {
     private lateinit var page: Page
     private val quiet = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).build()
@@ -42,14 +42,18 @@ class PopupActivity : Activity() {
             clipToOutline = true
         }
         frame.addView(TextView(this).apply { text = "I'm listening..."; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        page = Page(this, Engine.POPUP, ::ask)
+        Page.fresh(state)
+        page = Page(this, Engine.POPUP, ::ask, intent.getStringExtra("who") ?: Ears.KRONOS)
         frame.addView(page.view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(frame)
         window.setGravity(Gravity.BOTTOM)
         window.setLayout(MATCH_PARENT, resources.displayMetrics.heightPixels * 62 / 100)
 
         getSystemService(AudioManager::class.java).requestAudioFocus(quiet) // music stops while it talks
-        if (intent.getBooleanExtra("listen", false)) Engine.ears.command(Engine.POPUP)
+        if (intent.getBooleanExtra("listen", false)) { // it comes from a tap on the notification
+            Engine.receive(Engine.POPUP, org.json.JSONObject().put("type", "companion").put("who", intent.getStringExtra("who") ?: Ears.KRONOS).toString())
+            Engine.ears.command(Engine.POPUP)
+        }
     }
 
     private fun ask(what: String) {
