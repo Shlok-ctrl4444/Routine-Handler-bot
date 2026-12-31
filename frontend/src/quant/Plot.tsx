@@ -55,10 +55,14 @@ export function Plot({ figure, name }: { figure: Figure; name: string }) {
         });
       })
       .catch(() => !closed && setFailed(true));
+    // After a tap the browser moves its pretended mouse off the chart's layer, which would hide the values at once.
+    const stay = (event: MouseEvent) => touch && el.contains(event.relatedTarget as Node | null) && event.stopPropagation();
+    el.addEventListener('mouseout', stay, true);
     const resize = new ResizeObserver(() => plotly && el.clientWidth && plotly.Plots.resize(el));
     resize.observe(el);
     return () => {
       closed = true;
+      el.removeEventListener('mouseout', stay, true);
       resize.disconnect();
       plotly?.purge(el);
     };

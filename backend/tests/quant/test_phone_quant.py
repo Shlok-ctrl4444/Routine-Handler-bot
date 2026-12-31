@@ -52,6 +52,15 @@ def test_an_empty_row_is_dropped_and_a_live_one_joined():
     assert len(last) == len(b) - 1 and last["close"].iloc[-1] == 5000 and last["open"].iloc[-1] == pytest.approx(b["open"].iloc[-1]) and last["high"].iloc[-1] == 5001
 
 
+def test_only_whole_bars_are_kept_within_a_day():
+    zone, days = "Asia/Kolkata", ("2025-01-02", "2025-01-03")
+    at = [pd.Timestamp(f"{d} {t}", tz=zone).timestamp() for d, t in ((days[0], "14:15"), (days[0], "15:15"), (days[0], "15:30"), (days[1], "09:15"), (days[1], "10:15"), (days[1], "10:40:07"))]
+    ends = [[{"end": pd.Timestamp(f"{d} 15:30", tz=zone).timestamp()}] for d in days]
+    quotes = {c: [float(i) for i in range(1, 7)] for c in ("open", "high", "low", "close", "volume")}
+    body = {"chart": {"result": [{"meta": {"exchangeTimezoneName": zone, "tradingPeriods": ends}, "timestamp": at, "indicators": {"quote": [quotes]}}]}}
+    assert list(read(200, json.dumps(body).encode(), timeframe="1h")[0].bars["close"]) == [1, 2, 4, 5]
+
+
 @pytest.mark.parametrize("status,body,says", [(404, b"", "no 1d prices"), (429, b"", "too many"), (599, b"", "couldn't reach"), (503, b"", "503"), (200, b"<html>", "can't read"), (200, b'{"chart":{"result":[{"meta":{}}]}}', "no 1d prices")])
 def test_yahoos_failures_are_said_and_nothing_is_made_up(status, body, says):
     with pytest.raises(providers.ProviderError, match=says): read(status, body)

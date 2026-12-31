@@ -69,7 +69,7 @@ class PageWorker(Worker):
         import httpx
         parts = urlsplit(url)
         if parts.scheme != "https" or parts.netloc not in HOSTS: return 403, b""
-        headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+        headers = {"User-Agent": "Kronos", "Accept": "application/json"}
         if provider := HOSTS[parts.netloc]: headers["Authorization"] = f"Bearer {self.key(provider)}"
         try:
             with (http or httpx).stream("GET", url, headers=headers, timeout=25) as answer:

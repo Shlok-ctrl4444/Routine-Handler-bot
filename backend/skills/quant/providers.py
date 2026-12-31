@@ -149,6 +149,12 @@ class YahooChart(Yahoo):
             for column in ("open", "high", "low", "close"): frame[column] *= share
         frame = frame[frame[["open", "high", "low", "close"]].notna().any(axis=1)]
         if frame.empty: raise nothing
+        if timeframe not in ("1d", "1wk", "1mo"):  # Yahoo adds the closing price and the price of this moment as rows of their own, which aren't whole bars
+            periods = about.get("tradingPeriods")
+            closes = pd.to_datetime([p["end"] for day in periods for p in day], unit="s", utc=True) if isinstance(periods, list) else []
+            frame = frame[~frame.index.isin(closes)]
+            if len(frame) > 1 and frame.index[-1] - frame.index[-2] < pd.Timedelta(timeframe.replace("m", "min")): frame = frame.iloc[:-1]
+            if frame.empty: raise nothing
         if timeframe in ("1d", "1wk", "1mo") and len(frame) > 1:  # the price of this moment may come as a row of its own
             period = frame.index.tz_localize(None).to_period({"1d": "D", "1wk": "W", "1mo": "M"}[timeframe])
             if period[-1] == period[-2]:
