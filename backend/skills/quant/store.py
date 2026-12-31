@@ -13,8 +13,11 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-import duckdb
+import numpy as np
 import pandas as pd
+
+try: import duckdb
+except ImportError: duckdb = None  # on the phone, where the bars are kept in NumPy's files instead
 
 COLUMNS = ["open", "high", "low", "close", "volume"]
 SCHEMA = """
@@ -47,8 +50,8 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
-        self.duck = duckdb.connect()
-        self.duck.execute("SET memory_limit='512MB'; SET threads=2; SET preserve_insertion_order=true")
+        self.duck = duckdb.connect() if duckdb else None
+        if self.duck: self.duck.execute("SET memory_limit='512MB'; SET threads=2; SET preserve_insertion_order=true")
 
     # Price bars
     def all(self) -> list[dict]:
@@ -66,6 +69,10 @@ class Store:
         row = self.db.execute("SELECT path FROM datasets WHERE id = ?", (id,)).fetchone()
         if not row or not (self.folder / row["path"]).exists():
             raise KeyError(id)
+        if row["path"].endswith(".npz"):
+            with np.load(self.folder / row["path"]) as saved:
+                frame = pd.DataFrame({c: saved[c] for c in COLUMNS}, pd.DatetimeIndex(saved["ts"], name="ts"))
+            return frame.loc[start:end]
         where, values = ["TRUE"], [str(self.folder / row["path"])]
         for sign, value in ((">=", start), ("<=", end)):
             if value:
@@ -76,17 +83,18 @@ class Store:
 
     def write(self, meta: dict, bars: pd.DataFrame, asked: str, received: int, added: int, note: str = "") -> dict:
         """Saves all of a dataset's bars. The old file stays until the new one is complete."""
-        path = Path("bars", *(safe(meta[k]) for k in ("provider", "exchange", "timeframe", "adjustment")), safe(meta["symbol"]) + ".parquet")
+        path = Path("bars", *(safe(meta[k]) for k in ("provider", "exchange", "timeframe", "adjustment")), safe(meta["symbol"]) + (".parquet" if self.duck else ".npz"))
         target = self.folder / path
         target.parent.mkdir(parents=True, exist_ok=True)
         part = target.with_suffix(".part")
         frame = bars[COLUMNS].astype("float64").rename_axis("ts").reset_index()
         frame["ts"] = frame["ts"].astype("datetime64[us]")
-        self.duck.register("incoming", frame)
-        try:
-            self.duck.execute("COPY (SELECT * FROM incoming ORDER BY ts) TO '%s' (FORMAT PARQUET, COMPRESSION ZSTD)" % str(part).replace("'", "''"))
-        finally:
-            self.duck.unregister("incoming")
+        if self.duck:
+            self.duck.register("incoming", frame)
+            try: self.duck.execute("COPY (SELECT * FROM incoming ORDER BY ts) TO '%s' (FORMAT PARQUET, COMPRESSION ZSTD)" % str(part).replace("'", "''"))
+            finally: self.duck.unregister("incoming")
+        else:
+            with open(part, "wb") as file: np.savez_compressed(file, **{c: frame.sort_values("ts")[c].to_numpy() for c in ["ts", *COLUMNS]})
         os.replace(part, target)
         version = hashlib.sha256(pd.util.hash_pandas_object(frame, index=False).values.tobytes()).hexdigest()[:12]
         full = {**meta, "first": str(bars.index[0]), "last": str(bars.index[-1]), "rows": len(bars), "fetched": now(), "version": version, "path": path.as_posix(),
@@ -136,5 +144,5 @@ class Store:
             self.db.execute("INSERT OR REPLACE INTO strategies VALUES (?,?,?)", (name, json.dumps(spec), now()))
 
     def close(self):
-        self.duck.close()
+        if self.duck: self.duck.close()
         self.db.close()

@@ -10,7 +10,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Keeps the keys for cloud chat and the Sarvam voice encrypted. What encrypts them stays inside Android's Keystore. */
+/** Keeps the keys for cloud chat, the Sarvam voice and QUANT encrypted. What encrypts them stays inside Android's Keystore. */
 class Keys(context: Context) {
     private val saved = context.getSharedPreferences("keys", Context.MODE_PRIVATE)
 

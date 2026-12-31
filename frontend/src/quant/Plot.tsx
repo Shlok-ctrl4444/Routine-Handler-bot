@@ -12,6 +12,8 @@ const RANGES = [
   { step: 'all', label: 'All' },
 ];
 
+const touch = matchMedia('(hover: none)').matches;
+
 /** Draws a figure that the backend made. Plotly is loaded with the first one. */
 export function Plot({ figure, name }: { figure: Figure; name: string }) {
   const host = useRef<HTMLDivElement>(null);
@@ -26,23 +28,28 @@ export function Plot({ figure, name }: { figure: Figure; name: string }) {
     // The buttons for the period only where there is a period to choose from.
     const long = x?.type === 'date' && days.some((v) => Date.parse(v.at(-1)!) - Date.parse(v[0]) > 200 * 864e5);
     const margin = layout.margin as Record<string, number>;
+    // On a phone the buttons for the period and the names don't fit beside each other. The names go above.
+    const narrow = el.clientWidth < 520;
+    const above = 1.02 + 34 / Math.max(120, (layout.height as number) - 110 - (margin.b ?? 40));
     const shown = {
       ...layout,
       font: { family: 'Outfit, system-ui, sans-serif', ...(layout.font as object) },
       hoverlabel: { bgcolor: '#11151b', bordercolor: '#2a313a', font: { color: '#f4f7fa' } },
       modebar: { bgcolor: 'rgba(0,0,0,0)', color: '#5d6a76', activecolor: '#4fd8f5' },
       ...(long && {
-        margin: { ...margin, t: 66 },
-        legend: { ...(layout.legend as object), y: 1.01 },
+        margin: { ...margin, t: narrow ? 110 : 66 },
+        legend: { ...(layout.legend as object), y: narrow ? above : 1.01 },
         xaxis: { ...x, rangeselector: { buttons: RANGES, bgcolor: '#11151b', activecolor: '#12303a', bordercolor: '#1f262e', borderwidth: 1, font: { color: '#c3ced8', size: 11 }, x: 1, xanchor: 'right', y: 1.02, yanchor: 'bottom' } },
       }),
+      // A finger scrolls the page and a tap shows the values, so dragging doesn't zoom.
+      ...(touch && { dragmode: false }),
     };
     load()
       .then((p) => {
         if (closed) return;
         plotly = p;
         return p.react(el, data, shown, {
-          responsive: false, displaylogo: false, scrollZoom: false,
+          responsive: false, displaylogo: false, displayModeBar: touch ? false : 'hover', scrollZoom: false,
           modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d'],
           toImageButtonOptions: { format: 'png', filename: name.replace(/[^\w.-]+/g, '-'), scale: 2 },
         });

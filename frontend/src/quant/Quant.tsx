@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { phone } from '../phone/phone';
 import { SkillLine } from '../skills/line';
 import { Answer } from './Answer';
 import { nameOf, StrategyFields, EXAMPLES } from './Fields';
+import { offerWorker } from './pocket';
 import { Research, type Turn } from './Research';
 import { SettingsPage } from './SettingsPage';
 import { Workbench } from './Workbench';
@@ -36,6 +38,7 @@ export default function Quant({ onClose }: { onClose: () => void }) {
   const [menu, setMenu] = useState(false);
   const page = useRef<HTMLDivElement>(null);
 
+  if (phone) offerWorker();
   const start = useCallback(() => {
     setProblem('');
     ask<{ catalog: Catalog; about: About; settings: Settings }>('open').answer.then(
@@ -81,7 +84,7 @@ export default function Quant({ onClose }: { onClose: () => void }) {
         <button className="q-menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>
         <h1><i aria-hidden="true" />QUANT</h1>
         <span className="grow" />
-        <button onClick={onClose}>Back to Kronos</button>
+        <button aria-label="Back to Kronos" onClick={onClose}>Back<span className="q-wide"> to Kronos</span></button>
       </header>
       <nav className={menu ? 'open' : ''} aria-label="QUANT">
         {SECTIONS.map(([id, name, group]) => (

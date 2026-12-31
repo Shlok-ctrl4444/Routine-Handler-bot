@@ -42,8 +42,10 @@ def test_only_quant_is_assigned_and_the_others_say_so():
     laptop, phone = Registry(GEMS, "laptop").state(), for_phone().state()
     assert [g["finger"] for g in laptop] == list(FINGERS) and [g["finger"] for g in laptop if g["ready"]] == ["index"]
     assert all(g["skill"] is None and "No skill" in g["why"] for g in laptop if g["finger"] != "index")
-    assert not any(g["ready"] for g in phone) and "laptop" in phone[1]["why"]
-    with pytest.raises(SkillError): for_phone().get("quant")
+    assert [g["finger"] for g in phone if g["ready"]] == ["index"]
+    elsewhere = Registry(tuple(Gem(f, f, f.title(), module="x:Y") for f in FINGERS), "phone")
+    assert "laptop" in elsewhere.state()[0]["why"]
+    with pytest.raises(SkillError): elsewhere.get("thumb")
 
 
 def test_nothing_heavy_is_loaded_before_quant_is_opened():

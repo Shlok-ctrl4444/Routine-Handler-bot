@@ -120,17 +120,26 @@ A skill's code is loaded when its stone is first opened. The hand is made by [av
 
 ### QUANT
 
-QUANT is a research tool for market data: prices, charts, indicators, statistics, options, strategies with backtests, portfolios and risk. It runs only on the laptop. Set it up once with `.venv\Scripts\pip install -r backend\requirements-quant.txt`.
+QUANT is a research tool for market data: prices, charts, indicators, statistics, options, strategies with backtests, portfolios and risk. It runs on the laptop and in the phone app. On the laptop, set it up once with `.venv\Scripts\pip install -r backend\requirements-quant.txt`.
 
 - **Numbers come from Python, never from a model.** A model only chooses which tool to run and explains its result. Each result says whether it is observed, estimated, simulated or hypothetical, and lists its data and assumptions.
 - **Prices** come from Yahoo Finance (unofficial, for personal use), from Upstox with your own access token, or from a CSV file. A failed provider is reported, never replaced by another.
 - **Backtests** trade at the next bar's open, include costs, and hold back the last 30% of the period. Rules can't see future prices. Past results don't promise future ones.
 - **Experiments** are saved with their settings, package versions and a fingerprint of the data, and can be run again.
 - **Models are optional.** The forms work without one, and so do simple requests such as "Plot RELIANCE with RSI and EMA 50". For other questions, connect GLM-4.7 Flash on Cloudflare Workers AI, Gemini 3.8 Flash, or both, in QUANT's Settings. Neither stands in for the other. With a free Gemini key, Google may use what is sent to improve its products.
-- **Privacy.** A model gets your question, QUANT's own conversation and the main numbers of its results. Kronos's chats and APPOLO's memories are never sent. Keys are kept in Windows Credential Manager.
-- **Memory.** It works in a process of its own, which starts when you open QUANT and ends five minutes after you leave.
+- **Privacy.** A model gets your question, QUANT's own conversation and the main numbers of its results. Kronos's chats and APPOLO's memories are never sent. Keys are kept in Windows Credential Manager, or in Android's key store on the phone.
+- **Memory.** On the laptop it works in a process of its own, which starts when you open QUANT and ends five minutes after you leave.
 
-Its data is in `data/quant`, apart from Kronos's and APPOLO's: prices as Parquet files read with DuckDB, and experiments in SQLite. The daily backups don't include it.
+Its data on the laptop is in `data/quant`, apart from Kronos's and APPOLO's: prices as Parquet files read with DuckDB, and experiments in SQLite. The daily backups don't include it.
+
+**On the phone** the same Python code runs inside the app, without the laptop. Android has no SciPy for apps, so it uses [Pyodide](https://pyodide.org), which is Python and its packages compiled for the browser that Android has built in. [android/prepare.py](android/prepare.py) downloads it from its GitHub releases when the app is built. These things differ:
+
+- It takes several seconds to open, and it gives its memory back a minute after you leave.
+- Android System WebView has to be up to date.
+- Live option quotes only work on the laptop. Prices, Greeks and implied volatility from your own numbers work on both.
+- Models that are fitted by trial, such as GARCH and the calm and wild periods, can differ from the laptop in the third or fourth digit. The other tools give the same numbers.
+- Prices are read directly from the address behind Yahoo's charts instead of with yfinance, and saved in NumPy's files instead of Parquet.
+- Its prices, experiments and keys are its own. They aren't shared with the laptop.
 
 ## The phone app (Android)
 
@@ -141,7 +150,7 @@ It differs from the laptop in four ways:
 - There is no 4B model. Fixed rules in [backend/brain/phone.py](backend/brain/phone.py) understand routine requests. If you turn cloud chat on and let it see your routine, Groq helps when the rules are unsure. Ordinary conversation needs cloud chat.
 - It speaks with the phone's own voice, or with the Indian English voice from Sarvam if you add your key on the phone too.
 - Its data is its own. Copy your routine over once with a file from `data/backups/`, on the phone's My routine page.
-- Dynamis and its stones are there, but QUANT runs only on the laptop.
+- QUANT runs in it too, with the few differences listed [above](#quant).
 
 It also opens apps and does simple things on the phone: "open WhatsApp", "set an alarm for 6", "play lofi on YouTube", "call Mom". The rules are in [backend/skills/device.py](backend/skills/device.py) and [Device.kt](android/app/src/main/java/app/kronos/Device.kt) carries them out. It never calls or sends anything by itself: it fills in the number or the text and the user presses the button. Names are looked up on the phone, and only if the user allows contacts.
 

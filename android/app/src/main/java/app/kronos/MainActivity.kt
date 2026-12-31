@@ -68,6 +68,10 @@ class MainActivity : Activity() {
     @SuppressLint("BatteryLife") // the listening stops within minutes without it, and the user asked for the listening
     private fun ask(what: String) {
         val app = Uri.parse("package:$packageName")
+        if (what.startsWith("save ")) {
+            val new = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/csv").putExtra(Intent.EXTRA_TITLE, what.drop(5))
+            if (runCatching { startActivityForResult(new, 7) }.isFailure) page.saveIn(null)
+        }
         when (what) {
             "microphone" -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
             "overlay" -> go(Intent(ACTION_MANAGE_OVERLAY_PERMISSION, app))
@@ -89,6 +93,7 @@ class MainActivity : Activity() {
                 val confirm = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Open Kronos", null)
                 if (confirm != null) startActivityForResult(confirm, 5)
             }
+            "file" -> if (runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 6) }.isFailure) page.chose(null)
             "import" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3)
         }
     }
@@ -108,6 +113,8 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
+        if (code == 6) page.chose(data?.data?.takeIf { result == RESULT_OK })
+        if (code == 7) page.saveIn(data?.data?.takeIf { result == RESULT_OK })
         if (code == 5 && result == RESULT_OK) page.tell("unlocked", "")
         val file = data?.data?.takeIf { code == 3 && result == RESULT_OK } ?: return
         Engine.note = "Reading it..."

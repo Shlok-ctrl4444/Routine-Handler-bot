@@ -12,6 +12,8 @@ type Native = {
   set(name: string, on: boolean): void;
   torch(on: boolean): void;
   ask(what: 'microphone' | 'overlay' | 'notifications' | 'battery' | 'import' | 'teach' | 'forget' | 'teach_appolo' | 'forget_appolo' | 'voice' | 'contacts' | 'unlock' | 'character'): void;
+  /** Asks where to put a text file, and writes it. */
+  save(name: string, text: string): void;
   openApp(): void;
   close(): void;
 };
@@ -60,6 +62,9 @@ export const isPlain = !!phone && new URLSearchParams(location.search).has('plai
 let ears: Ears = { state: 'off', heard: '' };
 let state: PhoneState | null = phone ? JSON.parse(phone.state()) : null;
 let link: PhoneSocket | null = null;
+/** Messages that aren't the chat's: answers of the skills, and what the app wants of QUANT's worker. */
+const others: { skills?: (message: unknown) => void; quant?: (message: unknown) => void } = {};
+export const listenFor = <T>(kind: keyof typeof others, take: ((message: T) => void) | undefined) => void (others[kind] = take as (message: unknown) => void);
 const unlockers = new Set<() => void>();
 const watchers = new Set<() => void>();
 const watch = (watcher: () => void) => {
@@ -91,7 +96,11 @@ export class PhoneSocket {
 
 if (phone) {
   window.fromKronos = (kind, value) => {
-    if (kind === 'message') link?.onmessage?.({ data: value });
+    if (kind === 'message') {
+      const other = value.startsWith('{"skills":') ? 'skills' : value.startsWith('{"quant":') ? 'quant' : null;
+      if (other) others[other]?.(JSON.parse(value)[other]);
+      else link?.onmessage?.({ data: value });
+    }
     else if (kind === 'sound') link?.onmessage?.({ data: Uint8Array.from(atob(value), (c) => c.charCodeAt(0)).buffer });
     else if (kind === 'unlocked') for (const unlock of unlockers) unlock();
     else {

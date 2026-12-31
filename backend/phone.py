@@ -23,6 +23,7 @@ from backend.memory import database
 from backend.memory.database import transaction
 from backend.memory.store import Store
 from backend.skills.device import ABLE, Device, without_people
+from backend.skills.framework import Line, Registry
 from backend.skills.registry import for_phone
 from backend.skills.routine import reminders
 from backend.skills.routine.calendar import Calendar
@@ -67,6 +68,21 @@ class Socket:
         self.host.sound(self.page, sound)
 
 
+class SkillSocket:
+    """A page's line to the skills, looking like the laptop's second WebSocket. Its messages travel with the page's others."""
+
+    def __init__(self, send): self.send_json, self.waiting = send, asyncio.Queue()
+
+    async def receive_json(self) -> dict:
+        if (message := await self.waiting.get()) is None:
+            raise WebSocketDisconnect
+        return message
+
+
+class WebSocketDisconnect(Exception):
+    """The page has closed its line."""
+
+
 class Page(Chat):
     visible = True
     device: Device
@@ -101,6 +117,9 @@ class Phone:
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, name="kronos", daemon=True).start()
         self.appolo: Companion | None = None
+        self.skills: Registry | None = None
+        self.lines: dict[str, SkillSocket] = {}
+        self.quant, self.latest = None, ""  # QUANT's calculations, once it was opened, and the page that asked last
         self._wait(self._load())
 
     def _wait(self, work):
@@ -116,6 +135,7 @@ class Phone:
         self.skill = self.model.skill = RoutineSkill(self.data, self.model)
         self.skill.while_open = ""
         self.turn, self.chats, self.reading = asyncio.Lock(), set(), None
+        self.skills = self.skills or for_phone(self.path.parent, lambda name: Passwords(self.host, name), {"quant worker": self._make_quant})
         if self.appolo:  # after a restore only the settings are new; APPOLO's memories are in a file of their own
             self.appolo.settings, self.appolo.cloud, self.appolo.readers.cloud = self.data, self.cloud, self.cloud
         else:
@@ -144,6 +164,10 @@ class Phone:
         """The alarm rang. Returns when everything that is due has been given."""
         self._wait(self._due())
 
+    def outside(self, url: str) -> list:
+        """An address that QUANT's worker wants to read, as [status, bytes]. Runs on the thread that asks."""
+        return list(self.quant.outside(url)) if self.quant else [403, b""]
+
     def restore(self, backup: str) -> str:
         """Takes over the data from a backup made on the laptop. Returns what went wrong, or nothing."""
         return self._wait(self._restore(Path(backup)))
@@ -157,7 +181,7 @@ class Phone:
     async def _open(self, page: str, aloud: bool):
         await self._close(page)
         chat = Page(Socket(self.host, page), self.store, self.model, Voice(self.host) if aloud else None, self.skill, self.calendar,
-                    self.cloud, self.turn, self.chats, self.sarvam, self.appolo, for_phone())
+                    self.cloud, self.turn, self.chats, self.sarvam, self.appolo, self.skills)
         chat.usual = Voice(self.host)  # the voice can be chosen and heard here even when answers aren't read aloud
         chat.plan_alarm, chat.device, chat.able = self._plan_alarm, Device(self.host), ABLE
         self.pages[page] = chat, asyncio.create_task(chat.run())
@@ -168,12 +192,49 @@ class Phone:
         self._freshen()
 
     async def _close(self, page: str):
+        self._leave_skills(page)
+        if self.quant:
+            self.quant.lost(page)
         if page in self.pages:
             chat, running = self.pages.pop(page)
             chat.socket.waiting.put_nowait({"type": "websocket.disconnect"})
             await asyncio.wait([running], timeout=5)
 
+    def _make_quant(self):
+        """Called when QUANT is first opened. The calculations run in the page, and the app only hands messages over."""
+        from backend.skills.quant.in_page import PageWorker
+        self.quant = PageWorker(lambda page, message: self.host.send(page, json.dumps({"quant": message})), lambda provider: Passwords(self.host, f"quant {provider.title()}").get())
+        self.quant.page = self.latest
+        return self.quant
+
+    def _leave_skills(self, page: str):
+        if line := self.lines.pop(page, None):
+            line.waiting.put_nowait(None)
+
+    def _to_skills(self, page: str, text: str) -> bool:
+        """Messages for the skills behind Dynamis's stones, and from QUANT's worker in the page, don't go through the chat."""
+        if not text.startswith('{"skills":') and not text.startswith('{"quant":'):
+            return False
+        message = json.loads(text)
+        if "quant" in message:
+            if self.quant and isinstance(message["quant"], dict):
+                asyncio.create_task(self.quant.take(page, message["quant"]))
+        elif message["skills"] is None:
+            self._leave_skills(page)
+        else:
+            if page not in self.lines:
+                async def send(answer: dict): self.host.send(page, json.dumps({"skills": answer}))
+                self.lines[page] = SkillSocket(send)
+                asyncio.create_task(Line(self.lines[page], self.skills).run())
+            self.latest = page
+            if self.quant:
+                self.quant.page = page
+            self.lines[page].waiting.put_nowait(message["skills"])
+        return True
+
     def _receive(self, page: str, text: str):
+        if page in self.pages and self._to_skills(page, text):
+            return
         if page in self.pages:
             self.pages[page][0].socket.waiting.put_nowait({"type": "websocket.receive", "text": text})
         else:

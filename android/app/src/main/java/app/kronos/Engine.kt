@@ -83,6 +83,12 @@ object Engine {
     /** called is whose name was heard, or nothing. */
     fun understood(heard: String, called: String): String = phone.callAttr("understood", heard, called).toString()
 
+    /** Reads an address for QUANT's calculations in the page. Python decides which ones are allowed. Blocks, so never on the main thread. */
+    fun outside(url: String): Pair<Int, ByteArray> {
+        val (status, body) = phone.callAttr("outside", url).asList()
+        return status.toInt() to body.toJava(ByteArray::class.java)
+    }
+
     fun restore(backup: File, page: Page) = run {
         val problem = phone.callAttr("restore", backup.path).toString()
         backup.delete()

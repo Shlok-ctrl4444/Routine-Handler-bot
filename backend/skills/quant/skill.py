@@ -36,6 +36,9 @@ Rules:
 
 
 class Worker:
+    """QUANT's process on the laptop. in_page.py has the one for the phone."""
+    rest_seconds = None  # how long it waits for QUANT to be opened again. REST_SECONDS when not set
+
     def __init__(self, folder):
         self.folder, self.process, self.waiting, self.reader = folder, None, {}, None
         self.next, self.starting = 1, asyncio.Lock()
@@ -66,28 +69,37 @@ class Worker:
 
     async def _read(self, process):
         while line := await process.stdout.readline():
-            message = json.loads(line); future, say = self.waiting.get(message["id"], (None, None))
-            if "say" in message:
-                if say: await say(message["say"])
-                continue
-            self.waiting.pop(message["id"], None)
-            if future and not future.done():
-                if message["ok"]: future.set_result(message["result"])
-                else: future.set_exception(SkillError(message["error"]))
+            await self._take(json.loads(line))
+        self._give_up("QUANT's process stopped. Ask again to start it.")
+
+    async def _take(self, message: dict):
+        future, say = self.waiting.get(message["id"], (None, None))
+        if "say" in message:
+            if say: await say(message["say"])
+            return
+        self.waiting.pop(message["id"], None)
+        if future and not future.done():
+            if message["ok"]: future.set_result(message["result"])
+            else: future.set_exception(SkillError(message["error"]))
+
+    def _give_up(self, why: str):
         for future, _ in self.waiting.values():
-            if not future.done(): future.set_exception(SkillError("QUANT's process stopped. Ask again to start it."))
+            if not future.done(): future.set_exception(SkillError(why))
         self.waiting.clear()
 
     async def ask(self, do: str, args: dict, say=None, keys: dict | None = None):
         await self.start()
         id, self.next = self.next, self.next + 1
         future = asyncio.get_running_loop().create_future(); self.waiting[id] = (future, say)
-        self.process.stdin.write((json.dumps({"id": id, "do": do, "args": args, "keys": keys or {}}) + "\n").encode()); await self.process.stdin.drain()
+        await self._give(json.dumps({"id": id, "do": do, "args": args, "keys": keys or {}}))
         try: return await future
         except asyncio.CancelledError:
             # A calculation can't be stopped from outside, so its process is. What is saved stays saved.
             if id in self.waiting: await self.stop()
             raise
+
+    async def _give(self, line: str):
+        self.process.stdin.write((line + "\n").encode()); await self.process.stdin.drain()
 
     async def stop(self):
         process, self.process = self.process, None
@@ -116,7 +128,7 @@ class Quant(Skill):
     def __init__(self, tools: Tools, http=None):
         super().__init__(tools)
         tools.check_internet()
-        self.worker, self.models = Worker(tools.folder), Models(tools.passwords, http)
+        self.worker, self.models = tools.extra["quant worker"]() if "quant worker" in tools.extra else Worker(tools.folder), Models(tools.passwords, http)
         self.providers, self.tokens = {"upstox": tools.passwords("Upstox")}, {}
         self.catalog, self.loaded, self.resting = None, False, None
         self.talk: list[dict] = []  # the research conversation: its own, and kept only while Kronos runs
@@ -142,7 +154,7 @@ class Quant(Skill):
     async def rest(self):
         self._wake()
         async def later():
-            await asyncio.sleep(REST_SECONDS)
+            await asyncio.sleep(self.worker.rest_seconds or REST_SECONDS)
             self.resting = None
             await self.worker.stop()
         self.resting = asyncio.create_task(later())

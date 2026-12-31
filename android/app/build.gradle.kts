@@ -16,8 +16,8 @@ android {
         applicationId = "app.kronos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "2.2"
+        versionCode = 14
+        versionName = "2.3"
         // "-Pabis=x86_64" builds for the emulator.
         ndk { abiFilters += (findProperty("abis") as String? ?: "arm64-v8a").split(",") }
     }
@@ -42,7 +42,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     // prepare.py puts the page, the speech models and the assistant's Python code here.
     sourceSets.getByName("main").assets.srcDir("prepared/assets")
-    androidResources { noCompress += listOf("onnx", "ort", "glb") }
+    androidResources { noCompress += listOf("onnx", "ort", "glb", "whl", "zip") }
 }
 
 chaquopy {

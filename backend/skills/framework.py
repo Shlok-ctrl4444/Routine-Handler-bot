@@ -68,11 +68,12 @@ class Skill:
 
 
 class Registry:
-    def __init__(self, gems: tuple[Gem, ...], device: str, data: Path | None = None, passwords_for=None):
+    def __init__(self, gems: tuple[Gem, ...], device: str, data: Path | None = None, passwords_for=None, extra: dict | None = None):
         fingers, ids = [g.finger for g in gems], [g.id for g in gems if g.id]
         if sorted(fingers) != sorted(FINGERS) or len(set(ids)) != len(ids):
             raise ValueError("Each finger holds one stone, and each skill has its own id.")
         self.gems, self.device, self.data, self.passwords_for = gems, device, data, passwords_for
+        self.extra = extra or {}  # what this device offers instead of what a skill would do itself
         self.awake: dict[str, Skill] = {}
         self.users: dict[str, set] = {}
 
@@ -92,7 +93,7 @@ class Registry:
             raise SkillError("That skill isn't available here.")
         module, name = gem.module.split(":")
         try:
-            skill = getattr(importlib.import_module(module), name)(Tools(gem, self.data, self.passwords_for))
+            skill = getattr(importlib.import_module(module), name)(Tools(gem, self.data, self.passwords_for, self.extra))
         except ImportError as error:
             logging.warning("%s could not start: %s", gem.name, error)
             raise SkillError(f"{gem.name} isn't installed completely. The README says how to add its packages.") from None

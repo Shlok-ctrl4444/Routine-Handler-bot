@@ -3,9 +3,12 @@
     npm run build --prefix frontend
     python android/prepare.py
 """
+import hashlib
+import json
 import shutil
 import tarfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -22,15 +25,56 @@ MODELS = {  # what to keep, and its name in the app
 }
 
 
+PYODIDE = "314.0.8"
+PACKAGES = ("numpy", "pandas", "scipy", "statsmodels", "duckdb", "tzdata", "patsy", "packaging", "python-dateutil", "pytz", "six")
+ARCH = "9.0.0"
+ARCH_WHEEL = "https://files.pythonhosted.org/packages/f1/50/14c0d1e142f22fadf567aaa4b8f2ed34b6b8c83a0ad85e0e486bf6d2d71c/arch-9.0.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+
+
 def download(name: str) -> Path:
     target = CACHE / Path(name).name
     if not target.exists():
         print("Downloading", target.name)
         CACHE.mkdir(parents=True, exist_ok=True)
         part = target.with_suffix(".part")
-        urllib.request.urlretrieve(f"{RELEASES}/{name}", part)
+        urllib.request.urlretrieve(name if name.startswith("https:") else f"{RELEASES}/{name}", part)
         part.rename(target)
     return target
+
+
+def calculations(calc: Path):
+    """Python for the browser's worker in which QUANT runs on the phone: Pyodide, the packages it needs, and QUANT's own code. Android has no SciPy for the app's own Python."""
+    calc.mkdir(parents=True)
+    files = CACHE / f"pyodide-{PYODIDE}"
+    if not files.exists():
+        part = files.with_suffix(".unpacking")
+        shutil.rmtree(part, ignore_errors=True); part.mkdir(parents=True)
+        with tarfile.open(download(f"https://github.com/pyodide/pyodide/releases/download/{PYODIDE}/pyodide-{PYODIDE}.tar.bz2")) as tar:
+            packages = json.load(tar.extractfile("pyodide/pyodide-lock.json"))["packages"]
+            wanted = {"pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json", *(packages[name]["file_name"] for name in PACKAGES)}
+        with tarfile.open(CACHE / f"pyodide-{PYODIDE}.tar.bz2") as tar:
+            for member in tar:
+                if Path(member.name).name in wanted and member.isfile():
+                    (part / Path(member.name).name).write_bytes(tar.extractfile(member).read())
+        part.rename(files)
+    # Android's web view doesn't know .mjs, so the two scripts get the usual ending.
+    (calc / "pyodide.js").write_text((files / "pyodide.mjs").read_text(encoding="utf-8").replace("pyodide.asm.mjs", "pyodide.asm.js").replace("//# sourceMappingURL=pyodide.mjs.map", ""), encoding="utf-8")
+    shutil.copy(files / "pyodide.asm.mjs", calc / "pyodide.asm.js")
+    for name in ("pyodide.asm.wasm", "python_stdlib.zip"): shutil.copy(files / name, calc)
+    lock = json.loads((files / "pyodide-lock.json").read_text(encoding="utf-8"))
+    lock["packages"] = {name: lock["packages"][name] for name in PACKAGES}
+    for package in lock["packages"].values(): shutil.copy(files / package["file_name"], calc)
+    # arch isn't in Pyodide. Its wheel also works without the two compiled files, with the same formulas in Python.
+    name = f"arch-{ARCH}-py3-none-any.whl"
+    with zipfile.ZipFile(download(ARCH_WHEEL)) as wheel, zipfile.ZipFile(calc / name, "w", zipfile.ZIP_DEFLATED) as plain:
+        for item in wheel.namelist():
+            if not item.endswith(".so") and "/tests/" not in item: plain.writestr(item, wheel.read(item))
+    lock["packages"]["arch"] = {"name": "arch", "version": ARCH, "file_name": name, "install_dir": "site", "sha256": hashlib.sha256((calc / name).read_bytes()).hexdigest(), "package_type": "package",
+                                "imports": ["arch"], "depends": ["numpy", "scipy", "pandas", "statsmodels"], "unvendored_tests": False}
+    (calc / "packages.json").write_text(json.dumps(lock), encoding="utf-8")
+    with zipfile.ZipFile(calc / "quant.zip", "w", zipfile.ZIP_DEFLATED) as own:
+        for file in ["__init__.py", "skills/__init__.py", *(f"skills/quant/{f.name}" for f in sorted((ROOT / "backend/skills/quant").glob("*.py")) if f.name not in ("skill.py", "models.py", "in_page.py", "worker.py"))]:
+            own.write(ROOT / "backend" / file, f"backend/{file}")
 
 
 def ways_to_say_it() -> str:
@@ -58,14 +102,17 @@ def main():
     prepared = APP / "prepared"
     shutil.rmtree(prepared, ignore_errors=True)
     assets, python = prepared / "assets", prepared / "python"
-    shutil.copytree(page, assets / "page", ignore=shutil.ignore_patterns("Quant-*", "plotly*"))  # QUANT runs on the laptop
+    shutil.copytree(page, assets / "page")
+    calculations(assets / "page/calc")
     for hand in (assets / "page/assets").glob("dynamis-*.glb"):  # the phone shows the lighter one
         if not hand.name.startswith("dynamis-small"):
             hand.unlink()
     if people := list((assets / "page/assets").glob("man-*.glb")):  # the first character is only used when he is missing
         for unused in (assets / "page/assets").glob("avatar-*.glb"):
             unused.unlink()
-    shutil.copytree(ROOT / "backend", python / "backend", ignore=shutil.ignore_patterns("tests", "__pycache__", "main.py", "postgres.py", "manage.py", "*.txt", "quant"))
+    shutil.copytree(ROOT / "backend", python / "backend", ignore=shutil.ignore_patterns("tests", "__pycache__", "main.py", "postgres.py", "manage.py", "*.txt"))
+    for file in (python / "backend/skills/quant").glob("*.py"):  # only the part that talks to the page and to the models; the calculations run in the page
+        if file.name not in ("__init__.py", "skill.py", "models.py", "in_page.py"): file.unlink()
     for archive, files in MODELS.items():
         with tarfile.open(download(archive)) as tar:
             for source, name in files.items():

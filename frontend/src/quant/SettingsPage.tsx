@@ -1,3 +1,4 @@
+import { phone } from '../phone/phone';
 import { useState } from 'react';
 import type { Ask, Settings } from './types';
 
@@ -61,8 +62,8 @@ export function SettingsPage({ settings, setSettings, ask, versions }: { setting
         {problem.upstox && <p className="status" role="alert">{problem.upstox}</p>}
       </section>
       <section className="q-card">
-        <h3>What leaves this computer</h3>
-        <p>Your question, QUANT's own conversation and the main numbers of its results go to the model you chose, and only when a request needs one. Price requests go to the provider you chose. Kronos's conversations and Apollo's memories are never sent. Keys stay in Windows' password store.</p>
+        <h3>What leaves this {phone ? 'phone' : 'computer'}</h3>
+        <p>Your question, QUANT's own conversation and the main numbers of its results go to the model you chose, and only when a request needs one. Price requests go to the provider you chose. Kronos's conversations and Apollo's memories are never sent. Keys stay in {phone ? "Android's key store. Prices and results stay in the app, apart from the ones on your laptop" : "Windows' password store"}.</p>
         <p className="hint">Results here are research, not financial advice. Made with {Object.entries(versions).map(([k, v]) => `${k} ${v}`).join(', ')}.</p>
       </section>
     </div>

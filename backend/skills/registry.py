@@ -6,8 +6,8 @@ from backend.skills.framework import Gem, Registry
 
 GEMS = (
     Gem("thumb"),
-    Gem("index", "quant", "QUANT", "Market data, statistics, strategies and risk, worked out in Python on this computer.",
-        "backend.skills.quant.skill:Quant", where=("laptop",), may=("folder", "passwords", "internet")),
+    Gem("index", "quant", "QUANT", "Market data, statistics, strategies and risk, worked out in Python on this device.",
+        "backend.skills.quant.skill:Quant", where=("laptop", "phone"), may=("folder", "passwords", "internet")),
     Gem("middle"),
     Gem("ring"),
     Gem("little"),
@@ -19,5 +19,5 @@ def for_laptop(data: Path) -> Registry:
     return Registry(GEMS, "laptop", data, PasswordStore)
 
 
-def for_phone() -> Registry:
-    return Registry(GEMS, "phone")
+def for_phone(data: Path | None = None, passwords_for=None, extra: dict | None = None) -> Registry:
+    return Registry(GEMS, "phone", data, passwords_for, extra)

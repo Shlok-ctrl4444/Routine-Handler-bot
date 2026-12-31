@@ -1,3 +1,4 @@
+import { phone } from '../phone/phone';
 import { useState } from 'react';
 import { Plot } from './Plot';
 import type { As, Block, Result } from './types';
@@ -38,7 +39,9 @@ function Table({ title, columns, rows }: Extract<Block, { kind: 'table' }>) {
   const save = () => {
     const cell = (v: unknown) => (typeof v === 'string' && /[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : String(v ?? ''));
     const text = [heads.map((c) => cell(c.name)), ...rows.map((r) => r.slice(0, heads.length).map(cell))].map((r) => r.join(',')).join('\n');
-    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: `${title.replace(/[^\w.-]+/g, '-')}.csv` });
+    const name = `${title.replace(/[^\w.-]+/g, '-')}.csv`;
+    if (phone) return phone.save(name, text);
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name });
     link.click();
     URL.revokeObjectURL(link.href);
   };

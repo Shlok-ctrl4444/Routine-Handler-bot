@@ -24,7 +24,9 @@ def distribution(r: pd.Series) -> dict:
 def adf(x: pd.Series, trend: str = "c") -> dict:
     from statsmodels.tsa.stattools import adfuller
     x = x.dropna(); need(x, 40, "a unit root test")
-    value, p, lags, used, critical, _ = adfuller(x, regression=trend, autolag="AIC", result_object=False)
+    try: found = adfuller(x, regression=trend, autolag="AIC", result_object=False)
+    except TypeError: found = adfuller(x, regression=trend, autolag="AIC")  # statsmodels 0.14, on the phone
+    value, p, lags, used, critical, _ = found
     return {"statistic": float(value), "p": float(p), "lags": int(lags), "observations": int(used), "critical": {k: float(v) for k, v in critical.items()}}
 
 

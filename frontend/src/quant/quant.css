@@ -20,6 +20,7 @@
 .quant summary { cursor: pointer; color: var(--soft); min-height: 32px; display: list-item; align-content: center; }
 .quant .mono, .quant code { font-family: var(--mono); font-size: 14px; }
 .quant pre { margin: 0; padding: 12px; overflow-x: auto; border-radius: 12px; background: #000; border: 1px solid var(--line); white-space: pre; }
+.q-card { min-width: 0; }
 .q-link { min-width: 0; min-height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: var(--voice); text-align: left; font-size: 14px; }
 .q-link:hover:not(:disabled) { text-decoration: underline; }
 .q-tag { display: inline-block; padding: 1px 9px; border-radius: 10px; border: 1px solid var(--line); color: var(--soft); font-size: 12px; font-weight: 400; line-height: 1.6; white-space: nowrap; }
@@ -105,4 +106,9 @@
   .quant > nav { display: none; grid-area: page; z-index: 2; background: #000; border: 0; }
   .quant > nav.open { display: block; }
   .quant > header { padding: 8px 14px; }
+  .quant > nav button { justify-content: flex-start; align-items: center; min-height: 44px; text-align: left; flex-direction: row; font-size: 15px; }
+}
+@media (max-width: 480px) {
+  .q-wide { display: none; }
+  .q-form, .q-answer { padding: 16px 14px; }
 }

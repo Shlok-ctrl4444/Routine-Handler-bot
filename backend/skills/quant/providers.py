@@ -66,10 +66,7 @@ class Yahoo:
 
     def bars(self, symbol: str, timeframe: str, start: date, end: date, adjusted: bool, key: str = "") -> Fetched:
         import yfinance
-        note = ""
-        if (reach := self.REACH.get(timeframe)) and start < date.today() - timedelta(days=reach):
-            start = date.today() - timedelta(days=reach)
-            note = f"Yahoo only has {timeframe} bars for the last {reach + 1} days, so it starts on {start}."
+        start, note = self._reach(timeframe, start)
         try:
             ticker = yfinance.Ticker(symbol)
             frame = ticker.history(start=start, end=end + timedelta(days=1), interval=timeframe, auto_adjust=adjusted, actions=False, raise_errors=True, timeout=20)
@@ -81,6 +78,15 @@ class Yahoo:
                 raise ProviderError(f"Yahoo has no {timeframe} prices for {symbol} in that period. Check the symbol and the exchange.") from None
             raise ProviderError(f"I couldn't get prices from Yahoo Finance ({text}). Check the internet connection.") from None
         if frame is None or frame.empty: raise ProviderError(f"Yahoo has no {timeframe} prices for {symbol} in that period. Check the symbol and the exchange.")
+        return self._finish(symbol, timeframe, frame, about, note, "Yahoo Finance through yfinance (unofficial, for personal use)")
+
+    def _reach(self, timeframe: str, start: date) -> tuple[date, str]:
+        if (reach := self.REACH.get(timeframe)) and start < date.today() - timedelta(days=reach):
+            start = date.today() - timedelta(days=reach)
+            return start, f"Yahoo only has {timeframe} bars for the last {reach + 1} days, so it starts on {start}."
+        return start, ""
+
+    def _finish(self, symbol: str, timeframe: str, frame: pd.DataFrame, about: dict, note: str, source: str) -> Fetched:
         zone = str(frame.index.tz or about.get("exchangeTimezoneName") or "UTC")
         frame.index = frame.index.tz_localize(None)
         if timeframe in ("1d", "1wk", "1mo"): frame.index = frame.index.normalize()
@@ -89,7 +95,7 @@ class Yahoo:
         if timeframe == "1d" and len(frame) and not self._closed(frame.index[-1], zone):
             frame, note = frame.iloc[:-1], (note + " Today's bar was left out because the market hasn't closed yet.").strip()
         return Fetched(frame, about.get("longName") or about.get("shortName") or symbol, exchange_of(symbol), about.get("currency") or ("INR" if exchange_of(symbol) != "US" else "USD"),
-                       zone, "Yahoo Finance through yfinance (unofficial, for personal use)", note)
+                       zone, source, note)
 
     @staticmethod
     def _closed(day: pd.Timestamp, zone: str) -> bool:
@@ -114,6 +120,47 @@ class Yahoo:
         return pd.concat(parts, ignore_index=True), spot
 
 
+class YahooChart(Yahoo):
+    """The same prices without yfinance, which doesn't run on the phone: it reads the address behind Yahoo's own charts. `get(url)` returns a status and the bytes."""
+
+    def __init__(self, get): self.get = get
+
+    def bars(self, symbol: str, timeframe: str, start: date, end: date, adjusted: bool, key: str = "") -> Fetched:
+        import json
+        start, note = self._reach(timeframe, start)
+        zone = "America/New_York" if exchange_of(symbol) == "US" else "Asia/Kolkata"
+        at = lambda day: int(pd.Timestamp(day).tz_localize(zone).timestamp())
+        status, body = self.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(symbol, safe='')}?period1={at(start)}&period2={at(end + timedelta(days=1))}&interval={timeframe}&includePrePost=false&events=div%2Csplits")
+        nothing = ProviderError(f"Yahoo has no {timeframe} prices for {symbol} in that period. Check the symbol and the exchange.")
+        if status == 429: raise ProviderError("Yahoo is refusing requests for now because there were too many. Try again in a few minutes.")
+        if status == 599: raise ProviderError("I couldn't reach Yahoo Finance. Check the internet connection.")
+        if status in (400, 404, 422): raise nothing
+        if status != 200: raise ProviderError(f"Yahoo Finance answered with status {status}. Try again later.")
+        try: found = json.loads(body)["chart"]["result"][0]
+        except (ValueError, KeyError, TypeError, IndexError): raise ProviderError("Yahoo Finance sent something I can't read.") from None
+        about = found.get("meta") or {}
+        if not found.get("timestamp"): raise nothing
+        quotes = found["indicators"]["quote"][0]
+        frame = pd.DataFrame({c: quotes.get(c) for c in ("open", "high", "low", "close", "volume")}, index=pd.to_datetime(found["timestamp"], unit="s", utc=True), dtype="float64")
+        frame.index = frame.index.tz_convert(about.get("exchangeTimezoneName") or zone)
+        whole = (found["indicators"].get("adjclose") or [{}])[0].get("adjclose")
+        if adjusted and whole:
+            share = pd.Series(whole, frame.index, dtype="float64") / frame["close"]
+            for column in ("open", "high", "low", "close"): frame[column] *= share
+        frame = frame[frame[["open", "high", "low", "close"]].notna().any(axis=1)]
+        if frame.empty: raise nothing
+        if timeframe in ("1d", "1wk", "1mo") and len(frame) > 1:  # the price of this moment may come as a row of its own
+            period = frame.index.tz_localize(None).to_period({"1d": "D", "1wk": "W", "1mo": "M"}[timeframe])
+            if period[-1] == period[-2]:
+                a, b = frame.iloc[-2], frame.iloc[-1]
+                frame.iloc[-2] = [a["open"], max(a["high"], b["high"]), min(a["low"], b["low"]), b["close"], a["volume"] if timeframe == "1d" else a["volume"] + b["volume"]]
+                frame = frame.iloc[:-1]
+        return self._finish(symbol, timeframe, frame, about, note, "Yahoo Finance's chart data (unofficial, for personal use)")
+
+    def options(self, symbol: str):
+        raise ProviderError("Live option quotes only work in QUANT on the laptop. Prices, Greeks and implied volatility from your own numbers work here too.")
+
+
 class Upstox:
     """The broker's official history for the NSE and BSE. It needs the user's own access token, which Upstox ends every day."""
     id, name = "upstox", "Upstox"
@@ -128,10 +175,10 @@ class Upstox:
     def __init__(self, http=None): self.http, self.lists = http, {}
 
     def _get(self, url: str, **more):
-        import httpx
         try:
+            if not self.http: import httpx
             response = (self.http or httpx).get(url, timeout=30, **more)
-        except httpx.HTTPError:
+        except Exception:
             raise ProviderError("I couldn't reach Upstox. Check the internet connection.") from None
         if response.status_code in (401, 403): raise ProviderError("Upstox didn't accept the access token. It ends every day at about 3:30 AM, so paste a new one in Settings.")
         if response.status_code == 429: raise ProviderError("Upstox is refusing requests for now because there were too many. Try again in a minute.")
